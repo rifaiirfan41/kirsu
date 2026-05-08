@@ -1,0 +1,3345 @@
+<template>
+  <div class="schedule-wrapper">
+    <div
+      ref="scheduleRef"
+      class="schedule unselectable"
+      :class="`zoom-level-${zoomLevel}`"
+    >
+      <div
+        ref="entityListRef"
+        class="entities"
+        @mousedown="startBrowsingY"
+        @touchstart="startBrowsingY"
+        v-show="!hideEntities"
+      >
+        <div
+          class="total-man-days"
+          :class="{
+            'without-milestones': !withMilestones
+          }"
+        >
+          <div class="actions">
+            <button
+              class="button is-small is-link"
+              :title="$t('main.expand_all')"
+              @click="$emit('expand-all')"
+              v-if="showExpandAll"
+            >
+              <list-chevrons-up-down-icon :size="15" />
+            </button>
+          </div>
+          <span class="total-value" v-if="!hideManDays">
+            {{ formatDuration(totalManDays) }} {{ $t('schedule.md') }}
+          </span>
+        </div>
+
+        <div
+          class="entity-name-list"
+          :class="{
+            'without-milestones': !withMilestones
+          }"
+        >
+          <div
+            :key="`entity-${rootElement.id}`"
+            class="timeline-element"
+            v-for="rootElement in hierarchy"
+          >
+            <div
+              class="entity-line entity-name flexrow root"
+              :class="{
+                expanded: rootElement.expanded
+              }"
+              :style="entityLineStyle(rootElement, true, true)"
+              v-show="!hideRoot"
+            >
+              <span
+                class="expand flexrow-item"
+                :style="{
+                  color: isDarkTheme ? '#EEE' : '#999',
+                  'margin-top': '4px'
+                }"
+                @click="expandRootElement(rootElement)"
+              >
+                <chevron-right-icon v-if="!rootElement.expanded" />
+                <chevron-down-icon v-else />
+              </span>
+              <span class="avatar flexrow-item" v-if="rootElement.avatar">
+                <production-name
+                  :production="rootElement"
+                  :only-avatar="true"
+                  :size="30"
+                  v-if="rootElement.type === 'Project'"
+                />
+                <people-avatar
+                  :person="rootElement"
+                  :is-link="false"
+                  :font-size="14"
+                  :size="28"
+                  v-else
+                />
+              </span>
+              <span
+                class="filler flexrow-item root-element-name ellipsis"
+                :style="{
+                  'border-left': rootElement.avatar
+                    ? null
+                    : `4px solid ${rootElement.color}`
+                }"
+                :title="rootElement.name"
+              >
+                {{ rootElement.name }}
+              </span>
+              <department-name
+                class="ml05"
+                :department="departmentMap.get(departmentId)"
+                :key="departmentId"
+                no-padding
+                only-dot
+                v-for="departmentId in rootElement.departments"
+              />
+              <router-link
+                class="root-element-link flexrow-item"
+                :title="rootElement.name"
+                :to="rootElement.route"
+                v-if="rootElement.route"
+              >
+                <link-icon :size="12" v-if="rootElement.route" />
+              </router-link>
+              <input
+                class="man-day-input flexrow-item mr1"
+                type="number"
+                step="any"
+                placeholder="0"
+                @input="
+                  $emit('estimation-changed', {
+                    days: $event.target.valueAsNumber || 0,
+                    item: rootElement,
+                    daysOff: rootElement.daysOff
+                  })
+                "
+                v-if="
+                  !rootElement.avatar && rootElement.editable && !hideManDays
+                "
+                :value="formatDuration(rootElement.man_days, false)"
+              />
+              <span
+                class="man-days-unit flexrow-item"
+                v-if="
+                  !rootElement.avatar && rootElement.editable && !hideManDays
+                "
+              >
+                {{ $t('schedule.md') }}
+              </span>
+              <span
+                class="man-days-unit flexrow-item"
+                v-if="
+                  (rootElement.avatar || !rootElement.editable) && !hideManDays
+                "
+              >
+                {{ formatDuration(rootElement.man_days) }}
+                {{ $t('schedule.md') }}
+              </span>
+            </div>
+
+            <div
+              class="children"
+              :class="{ mb0: hideRoot }"
+              :style="childrenStyle(rootElement, multiline, true)"
+              v-if="rootElement.expanded"
+            >
+              <div class="children-loader" v-if="rootElement.loading">
+                <spinner class="child-spinner" :size="20" />
+              </div>
+              <template v-else-if="subchildren">
+                <div
+                  :key="childElement.id"
+                  :style="childNameStyle(rootElement, index)"
+                  class="child"
+                  v-for="(childElement, index) in rootElement.children"
+                >
+                  <div class="child-name">
+                    <span
+                      class="entity-line entity-name child-line"
+                      style="background: none"
+                    >
+                      <span class="filler">
+                        {{ childElement.name }}
+                      </span>
+                    </span>
+                  </div>
+                  <div
+                    :key="personId"
+                    v-for="[personId] in childElement.children"
+                    :style="{
+                      height: `${40 * getNbLines(childElement.children.get(personId))}px`
+                    }"
+                    class="subchild-label"
+                  >
+                    <people-avatar
+                      :person="rootElement.people[personId]"
+                      :is-link="false"
+                      :font-size="14"
+                      :size="28"
+                    />
+                    {{ rootElement.people[personId].full_name }}
+                  </div>
+                </div>
+              </template>
+              <template v-else-if="!multiline">
+                <div
+                  class="child-name"
+                  :key="`entity-${childElement.id}`"
+                  v-for="(childElement, j) in rootElement.children"
+                >
+                  <div
+                    class="entity-line entity-name child-line flexrow"
+                    :style="childNameStyle(rootElement, j)"
+                  >
+                    <router-link
+                      class="filler flexrow-item child-element-name ellipsis-2-lines"
+                      :title="childElement.name"
+                      :to="childElement.route"
+                      v-if="childElement.route"
+                    >
+                      {{ childElement.name }}
+                    </router-link>
+                    <span
+                      class="filler flexrow-item ellipsis-2-lines"
+                      :title="childElement.name"
+                      v-else
+                    >
+                      {{ childElement.name }}
+                    </span>
+                    <span
+                      class="flexrow flexrow-item man-days-unit-wrapper"
+                      v-if="childElement.editable && !hideManDays"
+                    >
+                      <input
+                        class="flexrow-item man-days-unit"
+                        type="number"
+                        min="0"
+                        placeholder="0"
+                        step="any"
+                        @input="
+                          onChildEstimationChanged(
+                            $event,
+                            childElement,
+                            rootElement
+                          )
+                        "
+                        :value="formatDuration(childElement.man_days, false)"
+                      />
+                      {{ $t('schedule.md') }}
+                    </span>
+                    <span class="man-days-unit flexrow-item" v-else>
+                      {{ formatDuration(childElement.man_days) }}
+                      {{ $t('schedule.md') }}
+                    </span>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="timeline" ref="timelineRef">
+        <div
+          ref="timelineHeaderRef"
+          class="timeline-header"
+          :class="{
+            'without-milestones': !withMilestones
+          }"
+          @mousedown="startBrowsingX"
+          @touchstart="startBrowsingX"
+          v-if="zoomLevel > 0"
+        >
+          <div
+            class="day"
+            :class="{
+              'without-milestones': !withMilestones,
+              'new-week': day.newWeek
+            }"
+            :key="`header-${day.text}-${index}`"
+            v-for="(day, index) in daysAvailable"
+          >
+            <div
+              class="milestone pointer"
+              @click="showEditMilestoneModal(day, currentMilestones[day.text])"
+              v-if="currentMilestones[day.text] && withMilestones"
+            >
+              <div class="milestone-tooltip">
+                {{ currentMilestones[day.text].name }}
+              </div>
+              <div class="bull">&bull;</div>
+            </div>
+            <div class="milestone" v-else-if="withMilestones">
+              <div class="bull">&nbsp;</div>
+            </div>
+
+            <div
+              :class="{
+                'with-milestones': withMilestones && isCurrentUserManager,
+                'date-widget': true
+              }"
+            >
+              <div class="date-name">
+                <span class="month-name" v-if="day.newMonth">
+                  {{ day.monthText }}
+                </span>
+                <span class="week-number" v-if="day.newWeek">
+                  {{ day.weekNumber }}
+                </span>
+                <div :class="dayClass(day, index)">
+                  <span v-if="zoomLevel > 2"> {{ day.dayText }} / </span>
+                  <span class="day-number">
+                    <briefcase-icon
+                      class="day-off-icon"
+                      :size="14"
+                      v-if="day.off"
+                    />
+                    {{ day.dayNumber }}
+                  </span>
+                </div>
+              </div>
+              <div
+                class="add-milestone"
+                :title="addMilestoneTitle(day)"
+                @click="
+                  showEditMilestoneModal(day, currentMilestones[day.text])
+                "
+                v-if="withMilestones && isCurrentUserManager"
+              >
+                <span class="button">
+                  <edit-icon :size="10" v-if="currentMilestones[day.text]" />
+                  <plus-icon :size="12" :stroke-width="3" v-else />
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          ref="timelineHeaderRef"
+          class="timeline-header"
+          :class="{
+            'without-milestones': !withMilestones
+          }"
+          @mousedown="startBrowsingX"
+          @touchstart="startBrowsingX"
+          v-else
+        >
+          <div
+            class="day week"
+            :class="{
+              'without-milestones': !withMilestones
+            }"
+            :key="`header-${week.weekText}-${index}`"
+            :title="week.label"
+            v-for="(week, index) in weeksAvailable"
+          >
+            <div
+              :class="{
+                'hidden-milestones': withMilestones
+              }"
+            >
+              <div class="date-name">
+                <span class="month-name" v-if="week.newMonth">
+                  {{ week.monthText }}
+                </span>
+                <span class="week-number"> &nbsp; </span>
+                <div :class="dayClass(week, index)">
+                  <span class="day-number">
+                    {{ week.weekNumber }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          ref="timelineContentWrapperRef"
+          class="timeline-content-wrapper"
+          @scroll.passive="onTimelineScroll"
+        >
+          <div
+            ref="timelineContentRef"
+            class="timeline-content"
+            :style="timelineStyle"
+            @mousedown="startBrowsing"
+            @touchstart="startBrowsing"
+          >
+            <div
+              ref="timelineSubStartRef"
+              class="sub-zone"
+              :style="timelineSubStartStyle"
+              v-if="subStartDate"
+            ></div>
+
+            <div
+              ref="timelineSubEndRef"
+              class="sub-zone"
+              :style="timelineSubEndStyle"
+              v-if="subEndDate"
+            ></div>
+
+            <div
+              ref="timelineTodayPositionRef"
+              class="timeline-position today"
+              :style="timelineTodayPositionStyle"
+            ></div>
+            <div
+              ref="timelinePositionRef"
+              class="timeline-position"
+              :style="timelinePositionStyle"
+              v-show="!isChangeDates"
+            ></div>
+            <template v-if="withMilestones && !isWeekMode">
+              <div
+                class="milestone-vertical-line"
+                :style="milestoneLineStyle(milestone)"
+                :key="`milestone-${milestone.date}`"
+                v-for="milestone in Object.values(currentMilestones)"
+              ></div>
+            </template>
+            <div
+              class="timeline-element"
+              :data-id="rootElement.id"
+              :key="`entity-line-${rootElement.id}`"
+              v-for="rootElement in hierarchy"
+            >
+              <div
+                class="day-off"
+                :class="{
+                  'day-off-sub-zone':
+                    subStartDate?.diff(dayOff.date, 'days') > 0 ||
+                    subEndDate?.diff(dayOff.date, 'days') < 0
+                }"
+                :key="`dayoff-${dayOff.id}-${index}`"
+                :style="dayOffStyle(dayOff)"
+                :title="dayOff.description"
+                v-for="(dayOff, index) in getDayOffRange(rootElement.daysOff)"
+              >
+                <briefcase-icon class="day-off-icon" :size="14" />
+              </div>
+              <div
+                class="entity-line root-element"
+                :style="entityLineStyle(rootElement, true)"
+                v-show="!hideRoot"
+              >
+                <div
+                  class="timebar-wrapper"
+                  :class="{
+                    thinner: multiline
+                  }"
+                  :title="`${rootElement.name} (${rootElement.startDate?.format('YYYY-MM-DD')} - ${rootElement.endDate?.format('YYYY-MM-DD')})`"
+                  :style="timebarStyle(rootElement, true)"
+                >
+                  <div
+                    class="timebar"
+                    v-show="isVisible(rootElement)"
+                    @click="$emit('root-element-selected', rootElement)"
+                    v-if="rootElement.editable"
+                  >
+                    <div
+                      class="timebar-left-hand"
+                      @mousedown="moveTimebarLeftSide(rootElement, $event)"
+                      @touchstart="moveTimebarLeftSide(rootElement, $event)"
+                    ></div>
+                    <div
+                      class="timebar-center"
+                      @mousedown="moveTimebar(rootElement, $event)"
+                      @touchstart="moveTimebar(rootElement, $event)"
+                    ></div>
+                    <div
+                      class="timebar-right-hand"
+                      @mousedown="moveTimebarRightSide(rootElement, $event)"
+                      @touchstart="moveTimebarRightSide(rootElement, $event)"
+                    ></div>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="children"
+                :style="childrenStyle(rootElement, multiline)"
+                v-if="rootElement.expanded && rootElement.loading"
+              >
+                <div class="children-loader">
+                  <spinner class="child-spinner" :size="20" />
+                </div>
+              </div>
+
+              <div
+                class="children"
+                :class="{ 'drop-item-target': reassignable && multiline }"
+                :data-root-element-id="rootElement.id"
+                :style="childrenStyle(rootElement, multiline)"
+                v-else-if="rootElement.expanded"
+                @dragenter="onTaskDragEnter($event, rootElement)"
+                @dragover="onTaskDragOver"
+                @dragleave="onTaskDragLeave"
+                @drop="onTaskDrop($event, rootElement)"
+              >
+                <div
+                  class="entity-line child-line hidden"
+                  v-if="invertLinesColor"
+                >
+                  <!-- to invert odd/event line color -->
+                </div>
+                <div
+                  class="entity-line child-line"
+                  :class="{ multiline }"
+                  :key="`entity-line-${childElement.id}`"
+                  :style="{
+                    ...(multiline && timelineMultilineStyle(childElement)),
+                    ...(subchildren && timelineSubchildrenStyle(childElement))
+                  }"
+                  v-for="childElement in rootElement.children"
+                  v-show="!rootElement.loading"
+                >
+                  <template v-if="withStatuses">
+                    <span
+                      class="status-date status-date-wip"
+                      :class="{
+                        'status-date-gap':
+                          childElement.real_start_date.slice(0, 10) ===
+                            childElement.end_date?.slice(0, 10) ||
+                          childElement.real_start_date.slice(0, 10) ===
+                            childElement.done_date?.slice(0, 10)
+                      }"
+                      :style="dateStatusStyle(childElement.real_start_date)"
+                      :title="statuses.wip.name"
+                      v-if="childElement.real_start_date"
+                    >
+                    </span>
+                    <span
+                      class="status-date status-date-wfa"
+                      :class="{
+                        'status-date-gap':
+                          childElement.end_date.slice(0, 10) ===
+                            childElement.real_start_date?.slice(0, 10) ||
+                          childElement.end_date.slice(0, 10) ===
+                            childElement.done_date?.slice(0, 10)
+                      }"
+                      :style="dateStatusStyle(childElement.end_date)"
+                      :title="statuses.wfa.name"
+                      v-if="childElement.end_date"
+                    >
+                    </span>
+                    <span
+                      class="status-date status-date-done"
+                      :class="{
+                        'status-date-gap':
+                          childElement.done_date.slice(0, 10) ===
+                            childElement.real_start_date?.slice(0, 10) ||
+                          childElement.done_date.slice(0, 10) ===
+                            childElement.end_date?.slice(0, 10)
+                      }"
+                      :style="dateStatusStyle(childElement.done_date)"
+                      :title="statuses.done.name"
+                      v-if="childElement.done_date"
+                    >
+                    </span>
+                  </template>
+
+                  <template v-if="withTimesheets && rootElement.timesheet">
+                    <div
+                      class="timesheet"
+                      :style="
+                        timesheetStyle(
+                          timesheet,
+                          childElement,
+                          rootElement,
+                          withEstimations
+                        )
+                      "
+                      :title="`${formatDuration(timesheet.duration)} ${isDurationInHours ? $tc('main.hours_spent', formatDuration(timesheet.duration, false)) : $tc('main.days_spent', formatDuration(timesheet.duration, false))}`"
+                      :key="timesheet.id"
+                      v-for="timesheet in rootElement.timesheet.filter(
+                        ({ task_id }) => task_id === childElement.id
+                      )"
+                    ></div>
+                  </template>
+
+                  <div
+                    class="timebar timebar-ghost timebar-ghost-before"
+                    :title="`${childElement.previousElement.name} (${childElement.previousElement.startDate.format('YYYY-MM-DD')} - ${childElement.previousElement.endDate.format('YYYY-MM-DD')})`"
+                    :class="{
+                      'with-timesheets': withTimesheets
+                    }"
+                    :style="
+                      timebarChildStyle(
+                        childElement.previousElement,
+                        rootElement,
+                        multiline,
+                        50
+                      )
+                    "
+                    v-if="withGhosts && childElement.previousElement"
+                  ></div>
+
+                  <div
+                    class="timebar timebar-ghost timebar-ghost-after"
+                    :title="`${childElement.nextElement.name} (${childElement.nextElement.startDate.format('YYYY-MM-DD')} - ${childElement.nextElement.endDate.format('YYYY-MM-DD')})`"
+                    :class="{
+                      'with-timesheets': withTimesheets
+                    }"
+                    :style="
+                      timebarChildStyle(
+                        childElement.nextElement,
+                        rootElement,
+                        multiline,
+                        50
+                      )
+                    "
+                    v-if="withGhosts && childElement.nextElement"
+                  ></div>
+
+                  <div
+                    class="timebar"
+                    :class="{
+                      selected: isSelected(childElement),
+                      'timebar-subchildren': subchildren,
+                      'with-timesheets': withTimesheets,
+                      invalid: isOverlapping(childElement)
+                    }"
+                    :title="`${multiline && childElement.project_name ? `${childElement.project_name} - ` : ''}${childElement.name} (${childElement.startDate.format('YYYY-MM-DD')} - ${childElement.endDate.format('YYYY-MM-DD')})`"
+                    :style="
+                      timebarChildStyle(
+                        childElement,
+                        rootElement,
+                        multiline,
+                        withTimesheets && 25,
+                        isDarkTheme ? 'black' : 'white'
+                      )
+                    "
+                    v-show="subchildren || isVisible(childElement)"
+                    @click="$emit('item-selected', rootElement, childElement)"
+                    v-if="withEstimations"
+                  >
+                    <div
+                      class="timebar-left-hand"
+                      @mousedown="moveTimebarLeftSide(childElement, $event)"
+                      @touchstart="moveTimebarLeftSide(childElement, $event)"
+                      v-if="
+                        !isChangeDates &&
+                        selection.length === 1 &&
+                        isSelected(childElement) &&
+                        childElement.editable &&
+                        !childElement.unresizable
+                      "
+                    ></div>
+                    <div
+                      class="timebar-center"
+                      :class="{
+                        ellipsis: multiline || subchildren,
+                        'has-text-centered': subchildren
+                      }"
+                      @mousedown="moveTimebar(childElement, $event)"
+                      @touchstart="moveTimebar(childElement, $event)"
+                    >
+                      <template v-if="multiline && childElement.project_name">
+                        <b>{{ childElement.project_name }}</b>
+                        <br />
+                      </template>
+                      <template v-if="multiline || subchildren">
+                        {{ childElement.name }}
+                      </template>
+                    </div>
+                    <div
+                      class="timebar-right-hand"
+                      @mousedown="moveTimebarRightSide(childElement, $event)"
+                      @touchstart="moveTimebarRightSide(childElement, $event)"
+                      v-if="
+                        !isChangeDates &&
+                        selection.length === 1 &&
+                        isSelected(childElement) &&
+                        childElement.editable &&
+                        !childElement.unresizable
+                      "
+                    ></div>
+                  </div>
+
+                  <div
+                    v-if="subchildren && childElement.children.size"
+                    class="subchildren"
+                  >
+                    <div
+                      :key="personId"
+                      v-for="[personId, subchild] in childElement.children"
+                      :style="{
+                        height: `${40 * getNbLines(subchild)}px`
+                      }"
+                      class="subchild"
+                      :class="{ 'drop-item-target': reassignable }"
+                      :data-entity-type-id="childElement.object_id"
+                      :data-person-id="personId"
+                    >
+                      <div
+                        class="day-off"
+                        :key="`dayoff-${dayOff.id}-${index}`"
+                        :style="dayOffStyle(dayOff)"
+                        :title="dayOff.description"
+                        v-for="(dayOff, index) in getDayOffRange(
+                          rootElement.people[personId].daysOff
+                        )"
+                      >
+                        <briefcase-icon class="day-off-icon" :size="14" />
+                      </div>
+                      <div
+                        class="timebar"
+                        :class="{ selected: isSelected(task) }"
+                        :key="index"
+                        :style="timebarSubchildStyle(task, rootElement)"
+                        :title="timebarSubchildTitle(task)"
+                        v-for="(task, index) in subchild"
+                      >
+                        <div
+                          class="timebar-left-hand"
+                          @mousedown="moveTimebarLeftSide(task, $event)"
+                          @touchstart="moveTimebarLeftSide(task, $event)"
+                          v-if="
+                            !isChangeDates &&
+                            selection.length === 1 &&
+                            isSelected(task) &&
+                            task.editable &&
+                            !task.unresizable
+                          "
+                        ></div>
+                        <div
+                          class="timebar-center ellipsis"
+                          @mousedown="moveTimebar(task, $event)"
+                          @touchstart="moveTimebar(task, $event)"
+                          @click="
+                            $emit(
+                              'task-selected',
+                              rootElement,
+                              childElement,
+                              task,
+                              selection
+                            )
+                          "
+                        >
+                          {{ task.entity.name }}
+                        </div>
+                        <div
+                          class="timebar-right-hand"
+                          @mousedown="moveTimebarRightSide(task, $event)"
+                          @touchstart="moveTimebarRightSide(task, $event)"
+                          v-if="
+                            !isChangeDates &&
+                            selection.length === 1 &&
+                            isSelected(task) &&
+                            task.editable &&
+                            !task.unresizable
+                          "
+                        ></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <edit-milestone-modal
+      active
+      :is-loading="loading.edit"
+      :is-error="errors.edit"
+      :milestone-to-edit="milestoneToEdit"
+      @confirm="confirmEditMilestone"
+      @cancel="hideEditMilestoneModal"
+      @remove-milestone="removeMilestone"
+      v-if="withMilestones && modals.edit"
+    />
+  </div>
+</template>
+
+<script setup>
+/*
+ * Component to facilitate the build of schedule pages.
+ */
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch
+} from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useStore } from 'vuex'
+import {
+  BriefcaseIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EditIcon,
+  LinkIcon,
+  ListChevronsUpDownIcon,
+  PlusIcon
+} from 'lucide-vue-next'
+import moment from 'moment-timezone'
+
+import colors from '@/lib/colors'
+import {
+  addBusinessDays,
+  daysToMinutes,
+  formatFullDate,
+  getBusinessDays,
+  getDayOffRange,
+  minutesToDays,
+  parseDate
+} from '@/lib/time'
+
+import DepartmentName from '@/components/widgets/DepartmentName.vue'
+import EditMilestoneModal from '@/components/modals/EditMilestoneModal.vue'
+import PeopleAvatar from '@/components/widgets/PeopleAvatar.vue'
+import ProductionName from '@/components/widgets/ProductionName.vue'
+import Spinner from '@/components/widgets/Spinner.vue'
+
+const store = useStore()
+const { t } = useI18n()
+
+const props = defineProps({
+  daysOff: {
+    type: Array,
+    default: () => []
+  },
+  draggedItems: {
+    type: Array,
+    default: () => []
+  },
+  endDate: {
+    type: Object,
+    required: true
+  },
+  isError: {
+    type: Boolean,
+    default: false
+  },
+  isLoading: {
+    type: Boolean,
+    default: true
+  },
+  hideEntities: {
+    type: Boolean,
+    default: false
+  },
+  hideManDays: {
+    type: Boolean,
+    default: false
+  },
+  hierarchy: {
+    default: () => [],
+    type: Array
+  },
+  invertLinesColor: {
+    type: Boolean,
+    default: false
+  },
+  showExpandAll: {
+    type: Boolean,
+    default: false
+  },
+  subEndDate: {
+    type: Object,
+    default: null
+  },
+  subStartDate: {
+    type: Object,
+    default: null
+  },
+  startDate: {
+    type: Object,
+    required: true
+  },
+  isEstimationLinked: {
+    type: Boolean,
+    default: false
+  },
+  withMilestones: {
+    type: Boolean,
+    default: true
+  },
+  withEstimations: {
+    type: Boolean,
+    default: true
+  },
+  withGhosts: {
+    type: Boolean,
+    default: false
+  },
+  withStatuses: {
+    type: Boolean,
+    default: false
+  },
+  withTimesheets: {
+    type: Boolean,
+    default: false
+  },
+  hideRoot: {
+    type: Boolean,
+    default: false
+  },
+  zoomLevel: {
+    type: Number,
+    default: 2
+  },
+  multiline: {
+    type: Boolean,
+    default: false
+  },
+  subchildren: {
+    type: Boolean,
+    default: false
+  },
+  reassignable: {
+    type: Boolean,
+    default: false
+  },
+  type: {
+    type: String,
+    validator: value => ['prev', 'real'].includes(value)
+  }
+})
+
+const emit = defineEmits([
+  'estimation-changed',
+  'expand-all',
+  'item-assign',
+  'item-changed',
+  'item-drop',
+  'item-selected',
+  'item-unassign',
+  'root-element-expanded',
+  'root-element-selected',
+  'scroll',
+  'task-selected',
+  'task-unselected'
+])
+
+// Template refs
+const scheduleRef = ref(null)
+const entityListRef = ref(null)
+const timelineRef = ref(null)
+const timelineContentRef = ref(null)
+const timelineContentWrapperRef = ref(null)
+const timelineHeaderRef = ref(null)
+const timelinePositionRef = ref(null)
+
+// Store getters
+const currentProduction = computed(() => store.getters.currentProduction)
+const departmentMap = computed(() => store.getters.departmentMap)
+const isCurrentUserManager = computed(() => store.getters.isCurrentUserManager)
+const isDarkTheme = computed(() => store.getters.isDarkTheme)
+const milestones = computed(() => store.getters.milestones)
+const openProductions = computed(() => store.getters.openProductions)
+const organisation = computed(() => store.getters.organisation)
+const taskMap = computed(() => store.getters.taskMap)
+const taskStatuses = computed(() => store.getters.taskStatuses)
+
+// Format mixin replacements
+const isDurationInHours = computed(() => {
+  return organisation.value.format_duration_in_hours
+})
+
+const formatDuration = (minutes, toLocale = true) => {
+  if (!minutes) {
+    return 0
+  }
+
+  const duration = organisation.value.format_duration_in_hours
+    ? minutes / 60
+    : minutesToDays(organisation.value, minutes)
+
+  if (toLocale) {
+    return duration.toLocaleString('fullwide', {
+      maximumFractionDigits: 2
+    })
+  }
+  return Math.round(duration * 100) / 100
+}
+
+// Dom mixin replacements
+const addEvents = events => {
+  events.forEach(([type, listener]) => {
+    document.addEventListener(type, listener)
+  })
+}
+
+const removeEvents = events => {
+  events.forEach(([type, listener]) => {
+    document.removeEventListener(type, listener)
+  })
+}
+
+const getClientX = event => {
+  return (
+    event.touches?.[0]?.clientX ??
+    event.changedTouches?.[0]?.clientX ??
+    event.clientX
+  )
+}
+
+const getClientY = event => {
+  return (
+    event.touches?.[0]?.clientY ??
+    event.changedTouches?.[0]?.clientY ??
+    event.clientY
+  )
+}
+
+// Store actions
+const deleteMilestone = milestone => {
+  return store.dispatch('deleteMilestone', milestone)
+}
+
+const loadMilestones = production => {
+  return store.dispatch('loadMilestones', production)
+}
+
+const saveMilestone = milestone => {
+  return store.dispatch('saveMilestone', milestone)
+}
+
+// Data
+const currentElement = ref(null)
+const selection = ref([])
+const isBrowsingX = ref(false)
+const isBrowsingY = ref(false)
+const isChangeDates = ref(false)
+const isChangeStartDate = ref(false)
+const isChangeEndDate = ref(false)
+const milestoneToEdit = reactive({
+  date: moment()
+})
+const errors = reactive({
+  edit: false
+})
+const modals = reactive({
+  edit: false
+})
+const loading = reactive({
+  edit: false
+})
+
+let initialClientX = null
+let initialClientY = null
+let lastStartDate = null
+let lastEndDate = null
+
+let domEvents = []
+
+// Computed
+
+const statuses = computed(() => {
+  return {
+    wip: taskStatuses.value.find(status => status.is_wip) ?? {},
+    wfa: taskStatuses.value.find(status => status.is_feedback_request) ?? {},
+    done: taskStatuses.value.find(status => status.is_done) ?? {}
+  }
+})
+
+const currentMilestones = computed(() => {
+  const localMilestones = {}
+  Object.keys(milestones.value).forEach(key => {
+    if (displayedDaysIndex.value[key]) {
+      localMilestones[key] = milestones.value[key]
+    }
+  })
+  return localMilestones
+})
+
+const cellWidth = computed(() => {
+  const cellWidthByLevel = [20, 20, 40, 60, 120]
+  return cellWidthByLevel[props.zoomLevel] || 20
+})
+
+const daysAvailable = computed(() => {
+  const days = []
+  let day = props.startDate.clone().utc().startOf('day')
+  const endDate = props.endDate.clone().utc().startOf('day')
+  const daysOff = getDayOffRange(props.daysOff).map(dayOff => dayOff.date)
+
+  while (day.isSameOrBefore(endDate)) {
+    day.off = daysOff.includes(day.toISOString().slice(0, 10))
+    day.newWeek = day.isoWeekday() === 1
+    day.newMonth = day.date() === 1
+    day.weekend = [6, 7].includes(day.isoWeekday())
+    day.weekNumber = day.week()
+    day.text = day.format('YYYY-MM-DD')
+    day.monthText = day.format('MMMM YY')
+    day.dayNumber = day.format('DD')
+    day.dayText = day.format('ddd')[0]
+    days.push(day)
+    day = day.clone().add(1, 'days')
+  }
+
+  // always show month and week number at start of schedule
+  if (days.length) {
+    const indexNextMonth = days.findIndex(day => day.newMonth)
+    if (indexNextMonth >= 5 || indexNextMonth === -1) {
+      days[0].newMonth = true
+    }
+    const indexNextWeek = days.findIndex(day => day.newWeek)
+    if (indexNextWeek === -1) {
+      days[0].newWeek = true
+    }
+  }
+  return days
+})
+
+const weeksAvailable = computed(() => {
+  const weeks = []
+  if (daysAvailable.value.length < 1) return []
+  const startDate = daysAvailable.value[0]
+  const endDate = daysAvailable.value[daysAvailable.value.length - 1]
+  const day = startDate.clone().add(-1, 'days')
+  let dayDate = day.toDate()
+  const endDayDate = endDate.clone().add(7, 'days').toDate()
+  dayDate.weekday = day.isoWeekday()
+  dayDate.monthday = day.month()
+  dayDate.week = day.week()
+
+  while (dayDate < endDayDate) {
+    const nextDay = new Date(Number(dayDate))
+    nextDay.setDate(dayDate.getDate() + 1) // Add 1 day
+    if (nextDay.isoweekday > 7) {
+      nextDay.isoweekday = 1
+      nextDay.newWeek = true
+    }
+    nextDay.monthday = dayDate.monthday + 1
+    if (nextDay.getMonth() !== dayDate.getMonth()) {
+      nextDay.newMonth = true
+      nextDay.monthday = 1
+    }
+    const momentDay = parseDate(moment(nextDay).format('YYYY-MM-DD'))
+    if (momentDay.isoWeekday() === 1) {
+      momentDay.weekText = momentDay.format('YYYY-MM-DD')
+      momentDay.label = `${momentDay.weekText} to ${momentDay
+        .clone()
+        .add(6, 'days')
+        .format('YYYY-MM-DD')}`
+      momentDay.weekNumber = momentDay.week()
+      momentDay.newMonth =
+        weeks.length === 0 ||
+        momentDay.month() !== weeks[weeks.length - 1].month()
+      momentDay.monthText = momentDay.format('MMMM YY')
+      weeks.push(momentDay)
+    }
+    dayDate = nextDay
+  }
+  return weeks
+})
+
+const displayedDays = computed(() => {
+  return daysAvailable.value
+})
+
+const displayedDaysIndex = computed(() => {
+  let index = 0
+  const dayIndex = {}
+  displayedDays.value.forEach(d => {
+    dayIndex[d.text] = index
+    index++
+  })
+  return dayIndex
+})
+
+const displayedWeeksIndex = computed(() => {
+  let index = 0
+  const weekIndex = {}
+  weeksAvailable.value.forEach(w => {
+    weekIndex[w.weekText] = index
+    index++
+  })
+  return weekIndex
+})
+
+const isRealSchedule = computed(() => {
+  return props.type === 'real'
+})
+
+const totalManDays = computed(() => {
+  return props.hierarchy.reduce(
+    (acc, timeElement) => acc + (timeElement.man_days || 0),
+    0
+  )
+})
+
+// Styles
+
+const timelineStyle = computed(() => {
+  const firstDay = daysAvailable.value[0]
+  const multiplier = firstDay ? -1 * (firstDay.isoWeekday() - 1) : 0
+  return {
+    'background-position-x': `${multiplier * cellWidth.value}px`
+  }
+})
+
+const timelinePositionStyle = computed(() => {
+  return { width: `${cellWidth.value}px` }
+})
+
+const timelineTodayPositionStyle = computed(() => {
+  const today = moment().utc(true)
+  const isVisible =
+    today.isAfter(props.startDate) && today.isBefore(props.endDate)
+  return {
+    width: `${cellWidth.value}px`,
+    left: `${getTimebarLeft({ startDate: today }) - 3}px`,
+    display: isVisible ? 'block' : 'none'
+  }
+})
+
+const timelineSubStartStyle = computed(() => {
+  const diff = Math.max(dateDiff(props.startDate, props.subStartDate), 0)
+  return {
+    left: 0,
+    width: `${cellWidth.value * diff}px`
+  }
+})
+
+const timelineSubEndStyle = computed(() => {
+  const diff = Math.max(
+    dateDiff(props.subEndDate, props.endDate) - 1, // end date must available
+    0
+  )
+  return {
+    right: 0,
+    width: `${cellWidth.value * diff}px`
+  }
+})
+
+const dayAfterEndDate = computed(() => {
+  return props.endDate.clone().add(1, 'days')
+})
+
+const isWeekMode = computed(() => {
+  return props.zoomLevel === 0
+})
+
+const unitOfTime = computed(() => {
+  return props.zoomLevel > 0 ? 'days' : 'weeks'
+})
+
+// Methods
+
+const getNbSubChildren = children => {
+  if (!children) return 0
+
+  return Object.values(children).reduce((acc, subChildren) => {
+    return acc + subChildren.length
+  }, 0)
+}
+
+const getNbLines = (items = []) => {
+  const values = items.map(item => item.line || 0)
+  return values.length ? Math.max(...values) + 1 : 1
+}
+
+const refreshAllItemPositions = () => {
+  props.hierarchy.forEach(rootElement => {
+    if (rootElement.expanded) {
+      refreshItemPositions(rootElement)
+    }
+  })
+}
+
+const refreshItemPositions = rootElement => {
+  if (!rootElement?.children) {
+    return
+  }
+
+  if (props.multiline) {
+    setItemPositions(rootElement.children, unitOfTime.value)
+  }
+
+  if (props.subchildren) {
+    rootElement.children.forEach(childElement => {
+      if (childElement.children) {
+        childElement.children.forEach(subchildElement => {
+          setItemPositions(subchildElement, unitOfTime.value)
+        })
+      } else {
+        setItemPositions(childElement, unitOfTime.value)
+      }
+    })
+  }
+}
+
+const refreshManDays = rootElement => {
+  if (props.hideManDays || !rootElement?.children?.length) {
+    return
+  }
+
+  rootElement.man_days = rootElement.children.reduce(
+    (acc, child) => acc + (child.man_days || 0),
+    0
+  )
+}
+
+const isVisible = timeElement => {
+  const isStartDateOk = timeElement.startDate.isSameOrAfter(props.startDate)
+  const isEndDateOk = timeElement.endDate.isSameOrBefore(dayAfterEndDate.value)
+  return isStartDateOk && isEndDateOk
+}
+
+const resetScheduleSize = () => {
+  if (timelineContentRef.value) {
+    if (props.zoomLevel > 0) {
+      timelineContentRef.value.style.width = `${displayedDays.value.length * cellWidth.value}px`
+    } else {
+      timelineContentRef.value.style.width = `${weeksAvailable.value.length * cellWidth.value}px`
+    }
+  }
+}
+
+const onMouseMove = event => {
+  if (isChangeStartDate.value) {
+    changeStartDate(event)
+  } else if (isChangeEndDate.value) {
+    changeEndDate(event)
+  } else if (isChangeDates.value) {
+    changeDates(event)
+  } else {
+    if (isBrowsingX.value) scrollScheduleLeft(event)
+    if (isBrowsingY.value) scrollScheduleTop(event)
+  }
+
+  updatePositionBarPosition(event)
+}
+
+const onChildEstimationChanged = (event, childElement, rootElement) => {
+  const estimation = event.target.valueAsNumber || 0
+  if (props.isEstimationLinked) {
+    childElement.man_days = daysToMinutes(organisation.value, estimation)
+    childElement.estimation = childElement.man_days
+    refreshManDays(rootElement)
+
+    if (estimation > 0) {
+      childElement.endDate = addBusinessDays(
+        childElement.startDate,
+        estimation - 1,
+        rootElement.daysOff
+      )
+    }
+  }
+  emit('estimation-changed', {
+    taskId: childElement.id,
+    days: estimation,
+    item: childElement,
+    daysOff: rootElement.daysOff
+  })
+}
+
+const updatePositionBarPosition = event => {
+  if (!timelineContentWrapperRef.value || !timelinePositionRef.value) return
+
+  const cursorX =
+    getClientX(event) -
+    timelineContentWrapperRef.value.getBoundingClientRect().left
+
+  if (cursorX <= 0 || cursorX >= timelineContentWrapperRef.value.offsetWidth)
+    return
+
+  const left =
+    Math.floor(
+      (timelineContentWrapperRef.value.scrollLeft + cursorX) / cellWidth.value
+    ) * cellWidth.value
+  timelinePositionRef.value.style.left = `${left}px`
+}
+
+const isValidItemDates = (startDate, endDate) => {
+  return (
+    startDate &&
+    endDate &&
+    startDate.isSameOrAfter(props.startDate.clone().add(-1, 'hour')) &&
+    endDate.isSameOrBefore(props.endDate.clone().add(1, 'day')) &&
+    startDate.isSameOrBefore(endDate) &&
+    endDate.isSameOrAfter(startDate)
+  )
+}
+
+const getDisplayedDaysIndex = date => {
+  const dateString = date.format('YYYY-MM-DD')
+  return displayedDaysIndex.value[dateString]
+}
+
+const getDisplayedWeeksIndex = date => {
+  const dateString = date.startOf('isoweek').format('YYYY-MM-DD')
+  return displayedWeeksIndex.value[dateString]
+}
+
+const resetDroppableTargets = () => {
+  scheduleRef.value?.querySelectorAll('.droppable').forEach(element => {
+    element.classList.remove('droppable')
+  })
+}
+
+const changeDates = event => {
+  if (!isSelected(currentElement.value)) {
+    // avoid side effect if item unselected
+    return
+  }
+
+  const change = getClientX(event) - initialClientX - cellWidth.value / 2
+  const dayChange = Math.ceil(change / cellWidth.value)
+
+  if (props.reassignable) {
+    let target = event.target
+    while (target && !target.classList?.contains('drop-item-target')) {
+      target = target.parentNode
+    }
+    if (!target) {
+      resetDroppableTargets()
+    }
+    const currentRootElement = currentElement.value.parentElement
+    if (
+      props.subchildren &&
+      target &&
+      target.dataset.personId &&
+      target.dataset.entityTypeId &&
+      !currentElement.value.assignees?.includes(target.dataset.personId)
+    ) {
+      // check rights
+      if (
+        target.dataset.personId === 'unassigned' ||
+        target.dataset.entityTypeId !== currentElement.value.entity_type_id
+      ) {
+        return
+      }
+
+      target.classList.add('droppable')
+
+      selection.value.forEach(item => {
+        // update item assignation in element hierarchy
+        const previousAssigneeId = item.assignees[0]
+        const newAssigneeId = target.dataset.personId
+        item.assignees = item.assignees.filter(
+          assigneeId => assigneeId !== previousAssigneeId
+        )
+        item.assignees.push(newAssigneeId)
+
+        emit('item-unassign', item, previousAssigneeId)
+        emit('item-assign', item, newAssigneeId)
+        refreshItemPositions(currentRootElement)
+      })
+    } else if (
+      !props.subchildren &&
+      target &&
+      target.dataset.rootElementId &&
+      currentRootElement.id !== target.dataset.rootElementId
+    ) {
+      const newRootElement = props.hierarchy.find(
+        rootElement => rootElement.id === target.dataset.rootElementId
+      )
+      selection.value.forEach(item => {
+        if (!checkUserIsAllowed(item, newRootElement)) {
+          return
+        }
+        target.classList.add('droppable')
+        // update assignation in element hierarchy
+        const previousRootElement = item.parentElement
+        item.parentElement = newRootElement
+        previousRootElement.children = previousRootElement.children.filter(
+          ({ id }) => id !== item.id
+        )
+        newRootElement.children = newRootElement.children.filter(
+          ({ id }) => id !== item.id
+        )
+        newRootElement.children.push(item)
+        emit('item-unassign', item, previousRootElement)
+        emit('item-assign', item, newRootElement)
+        refreshItemPositions(previousRootElement)
+      })
+      refreshItemPositions(newRootElement)
+    }
+  }
+
+  if (lastStartDate.isBefore(props.startDate)) {
+    lastStartDate = props.startDate.clone()
+  }
+
+  if (lastEndDate.isBefore(props.startDate)) {
+    lastEndDate = props.startDate.clone().add(1, 'days')
+  }
+
+  const startDate = lastStartDate
+  const endDate = lastEndDate
+  if (!isWeekMode.value) {
+    const startDateIndex = getDisplayedDaysIndex(startDate)
+    const endDateIndex = getDisplayedDaysIndex(endDate)
+    const length = endDateIndex - startDateIndex
+    let currentIndex = getDisplayedDaysIndex(startDate)
+
+    currentIndex += dayChange
+    if (currentIndex < 0) currentIndex = 0
+
+    const newStartDate = displayedDays.value[currentIndex]
+    if (newStartDate) {
+      const newEndDate = displayedDays.value[currentIndex + length]
+      const dateDiffVal = newStartDate.diff(currentElement.value.startDate)
+      if (dateDiffVal && isValidItemDates(newStartDate, newEndDate)) {
+        // update all selected items
+        selection.value.forEach(item => {
+          item.startDate = item.startDate.clone().add(dateDiffVal)
+          item.endDate = item.endDate.clone().add(dateDiffVal)
+        })
+        if (props.multiline || props.subchildren) {
+          const parentElements = [
+            ...new Set(selection.value.map(item => item.parentElement))
+          ]
+          parentElements.forEach(refreshItemPositions)
+        }
+      }
+    }
+  } else {
+    const startDateIndex = getDisplayedWeeksIndex(startDate)
+    const endDateIndex = getDisplayedWeeksIndex(endDate)
+    const length = endDateIndex - startDateIndex
+    let currentIndex = getDisplayedWeeksIndex(startDate)
+    currentIndex += dayChange
+    if (currentIndex < 0) currentIndex = 0
+    const newStartDate = weeksAvailable.value[currentIndex]
+    if (newStartDate) {
+      const newEndDate = weeksAvailable.value[currentIndex + length]
+      if (isValidItemDates(newStartDate, newEndDate)) {
+        currentElement.value.startDate = newStartDate
+        currentElement.value.endDate = newEndDate
+      }
+    }
+  }
+}
+
+const changeStartDate = event => {
+  const change = getClientX(event) - initialClientX + cellWidth.value / 2
+  const dayChange = Math.floor(change / cellWidth.value)
+
+  const startDate = lastStartDate
+  const endDate = currentElement.value.endDate
+  let currentIndex, endDateIndex
+  if (isWeekMode.value) {
+    currentIndex = getDisplayedWeeksIndex(startDate)
+    endDateIndex = getDisplayedWeeksIndex(endDate)
+  } else {
+    currentIndex = getDisplayedDaysIndex(startDate)
+    endDateIndex = getDisplayedDaysIndex(endDate)
+  }
+  currentIndex += dayChange
+  if (currentIndex > endDateIndex) currentIndex = endDateIndex
+  if (currentIndex < 0) currentIndex = 0
+
+  const newStartDate = isWeekMode.value
+    ? weeksAvailable.value[currentIndex]
+    : displayedDays.value[currentIndex]
+
+  if (
+    !newStartDate.isSame(currentElement.value.startDate) &&
+    isValidItemDates(newStartDate, currentElement.value.endDate)
+  ) {
+    currentElement.value.startDate = newStartDate.clone()
+    updateItemEstimation(currentElement.value)
+    refreshItemPositions(currentElement.value.parentElement)
+    resetSelection([currentElement.value])
+  }
+}
+
+const changeEndDate = event => {
+  const change = getClientX(event) - initialClientX + cellWidth.value / 2
+  const dayChange = Math.ceil(change / cellWidth.value)
+
+  if (currentElement.value.startDate.isBefore(props.startDate)) {
+    currentElement.value.startDate = props.startDate.clone()
+  }
+
+  if (currentElement.value.endDate.isBefore(props.startDate)) {
+    currentElement.value.endDate = props.startDate.clone().add(1, 'days')
+  }
+
+  if (lastEndDate.isBefore(props.startDate)) {
+    lastEndDate = props.startDate.clone().add(1, 'days')
+  }
+
+  const startDate = currentElement.value.startDate
+  const endDate = lastEndDate
+  let startDateIndex, currentIndex
+  if (isWeekMode.value) {
+    startDateIndex = getDisplayedWeeksIndex(startDate)
+    currentIndex = getDisplayedWeeksIndex(endDate)
+  } else {
+    startDateIndex = getDisplayedDaysIndex(startDate)
+    currentIndex = getDisplayedDaysIndex(endDate)
+  }
+
+  currentIndex += dayChange - 1
+  if (currentIndex < startDateIndex) currentIndex = startDateIndex
+  if (isWeekMode.value) {
+    if (currentIndex > displayedWeeksIndex.value.length) {
+      currentIndex = displayedWeeksIndex.value.length - 1
+    }
+  } else {
+    if (currentIndex > displayedDaysIndex.value.length) {
+      currentIndex = displayedDaysIndex.value.length - 1
+    }
+  }
+
+  const newEndDate = isWeekMode.value
+    ? weeksAvailable.value[currentIndex]
+    : displayedDays.value[currentIndex]
+  if (
+    newEndDate &&
+    !newEndDate.isSame(currentElement.value.endDate) &&
+    isValidItemDates(currentElement.value.startDate, newEndDate)
+  ) {
+    currentElement.value.endDate = newEndDate.clone()
+    updateItemEstimation(currentElement.value)
+    refreshItemPositions(currentElement.value.parentElement)
+    resetSelection([currentElement.value])
+  }
+}
+
+const updateItemEstimation = item => {
+  if (props.isEstimationLinked) {
+    const estimation = getBusinessDays(
+      item.startDate,
+      item.endDate,
+      item.parentElement?.daysOff
+    )
+    item.estimation = daysToMinutes(organisation.value, estimation)
+  }
+}
+
+const updateSelection = (item, event) => {
+  const isCtrlKey = event.ctrlKey || event.metaKey
+
+  if (isSelected(item)) {
+    if (isCtrlKey) {
+      removeFromSelection(item)
+    }
+  } else {
+    if (!isCtrlKey) {
+      resetSelection()
+    }
+    addToSelection(item)
+  }
+}
+
+const isOverlapping = item => {
+  return (
+    props.withGhosts &&
+    ((item.previousElement &&
+      item.startDate.isSameOrBefore(item.previousElement.endDate)) ||
+      (item.nextElement &&
+        item.endDate.isSameOrAfter(item.nextElement.startDate)))
+  )
+}
+
+const isSelected = item => {
+  return selection.value.some(({ id }) => id === item.id)
+}
+
+const addToSelection = itemToAdd => {
+  selection.value.push(itemToAdd)
+}
+
+const removeFromSelection = itemToRemove => {
+  selection.value = selection.value.filter(item => item !== itemToRemove)
+}
+
+const resetSelection = value => {
+  selection.value = value || []
+}
+
+const moveTimebar = (timeElement, event) => {
+  event.preventDefault() // avoid scroll of schedule on touch
+  if (
+    !isChangeStartDate.value &&
+    !isChangeEndDate.value &&
+    timeElement.editable
+  ) {
+    isChangeDates.value = true
+    isChangeStartDate.value = false
+    isChangeEndDate.value = false
+    currentElement.value = timeElement
+    lastStartDate = timeElement.startDate.clone()
+    lastEndDate = timeElement.endDate.clone()
+    initialClientX = getClientX(event)
+    document.body.style.cursor = props.reassignable ? 'all-scroll' : 'ew-resize'
+
+    updateSelection(timeElement, event)
+  }
+}
+
+const moveTimebarLeftSide = (timeElement, event) => {
+  event.preventDefault() // avoid scroll of schedule on touch
+  if (!isChangeDates.value && !isChangeEndDate.value && timeElement.editable) {
+    isChangeDates.value = false
+    isChangeStartDate.value = true
+    isChangeEndDate.value = false
+    currentElement.value = timeElement
+    if (!timeElement.endDate) {
+      timeElement.endDate = timeElement.startDate.clone().add(1, 'days')
+    }
+    lastStartDate = timeElement.startDate.clone()
+    lastEndDate = timeElement.endDate.clone()
+    initialClientX = getClientX(event)
+    document.body.style.cursor = 'w-resize'
+
+    updateSelection(timeElement, event)
+  }
+}
+
+const moveTimebarRightSide = (timeElement, event) => {
+  event.preventDefault() // avoid scroll of schedule on touch
+  if (
+    !isChangeDates.value &&
+    !isChangeStartDate.value &&
+    timeElement.editable
+  ) {
+    isChangeDates.value = false
+    isChangeStartDate.value = false
+    isChangeEndDate.value = true
+    currentElement.value = timeElement
+    if (!timeElement.endDate) {
+      timeElement.endDate = timeElement.startDate.clone().add(1, 'days')
+    }
+    lastStartDate = timeElement.startDate.clone()
+    lastEndDate = timeElement.endDate.clone()
+    initialClientX = getClientX(event)
+    document.body.style.cursor = 'e-resize'
+
+    updateSelection(timeElement, event)
+  }
+}
+
+const onTimelineScroll = event => {
+  if (!event?.target) return
+  const position = event.target
+  const newTop = position.scrollTop
+  entityListRef.value.scrollTop = newTop
+  const newLeft = position.scrollLeft
+  timelineHeaderRef.value.scrollLeft = newLeft
+
+  emit('scroll', { top: position.scrollTop })
+}
+
+const setScrollPosition = top => {
+  timelineContentWrapperRef.value.scrollTop = top
+  entityListRef.value.scrollTop = top
+}
+
+const scrollScheduleLeft = event => {
+  if (!timelineContentWrapperRef.value) return
+  const previousLeft = timelineContentWrapperRef.value.scrollLeft
+  const movementX = event.movementX || getClientX(event) - initialClientX
+  const newLeft = previousLeft - movementX
+  initialClientX = getClientX(event)
+  timelineContentWrapperRef.value.scrollLeft = newLeft
+  timelineHeaderRef.value.scrollLeft = newLeft
+}
+
+const scrollScheduleTop = event => {
+  if (!timelineContentWrapperRef.value) return
+  const previousTop = timelineContentWrapperRef.value.scrollTop
+  const movementY = event.movementY || getClientY(event) - initialClientY
+  const newTop = previousTop - movementY
+  initialClientY = getClientY(event)
+  setScrollPosition(newTop)
+}
+
+const scrollToToday = () => {
+  const today = moment()
+  scrollToDate(today)
+}
+
+const scrollToDate = date => {
+  setTimeout(() => {
+    if (
+      scheduleRef.value &&
+      date.isAfter(props.startDate) &&
+      date.isBefore(props.endDate)
+    ) {
+      const datePosition = getTimebarLeft({ startDate: date }) - 5
+      const newLeft = datePosition - (scheduleRef.value.offsetWidth / 2 - 300)
+      timelineContentWrapperRef.value.scrollLeft = newLeft
+      if (timelineHeaderRef.value) {
+        timelineHeaderRef.value.scrollLeft = newLeft
+      }
+    }
+  }, 10)
+}
+
+const startBrowsing = event => {
+  if (
+    !isChangeStartDate.value &&
+    !isChangeEndDate.value &&
+    !isChangeDates.value
+  ) {
+    document.body.style.cursor = 'grabbing'
+    isBrowsingX.value = true
+    isBrowsingY.value = true
+    initialClientX = getClientX(event)
+    initialClientY = getClientY(event)
+  }
+}
+
+const startBrowsingX = event => {
+  document.body.style.cursor = 'grabbing'
+  isBrowsingX.value = true
+  initialClientX = getClientX(event)
+}
+
+const startBrowsingY = event => {
+  document.body.style.cursor = 'grabbing'
+  isBrowsingY.value = true
+  initialClientY = getClientY(event)
+}
+
+const stopBrowsing = event => {
+  document.body.style.cursor = 'default'
+  if (currentElement.value) {
+    if (initialClientX !== getClientX(event)) {
+      // on moving or resizing selected items
+      selection.value.forEach(item => {
+        emit('item-changed', item)
+        refreshItemPositions(item.parentElement)
+        refreshManDays(item.parentElement)
+      })
+      // clear selection after moving a single item
+      if (isChangeDates.value && selection.value.length === 1) {
+        resetSelection()
+      }
+    } else {
+      // reset multi-selection when clicking on a single item
+      const isCtrlKey = event.ctrlKey || event.metaKey
+      if (isChangeDates.value && selection.value.length > 1 && !isCtrlKey) {
+        resetSelection([currentElement.value])
+      }
+    }
+  } else {
+    // clear the selection when clicking outside an item
+    let target = event.target
+    while (target && target !== timelineRef.value) {
+      target = target.parentNode
+    }
+    if (target) {
+      resetSelection()
+      emit('task-unselected')
+    }
+  }
+  resetDroppableTargets()
+  isChangeStartDate.value = false
+  isChangeEndDate.value = false
+  isChangeDates.value = false
+  isBrowsingX.value = false
+  isBrowsingY.value = false
+  initialClientX = null
+  initialClientY = null
+  currentElement.value = null
+}
+
+// Helpers
+
+const dateDiff = (startDate, endDate, unit = 'days') => {
+  if (startDate.isSame(endDate) || !startDate.isValid() || !endDate.isValid()) {
+    return 0
+  }
+  const first = startDate.clone().utc().startOf('day')
+  const last = endDate.clone().utc().endOf('day')
+  const diff = last.diff(first, unit)
+  return diff
+}
+
+// Styles
+
+const dayClass = (day, index = 0) => {
+  return {
+    'day-name': true,
+    'new-week': day.newWeek || false,
+    'new-month': day.newMonth || index === 0 || false,
+    weekend: day.weekend || false,
+    'day-name-off': day.off || false
+  }
+}
+
+const dayOffStyle = dayOff => {
+  return {
+    left: `${getLeftPosition(dayOff.date)}px`,
+    width: `${cellWidth.value - 1}px`
+  }
+}
+
+const dateStatusStyle = date => {
+  return {
+    left: `${getLeftPosition(date) + cellWidth.value / 2 - 3}px`
+  }
+}
+
+const getLeftPosition = date => {
+  const startDate = moment.utc(date)
+  const startDiff = dateDiff(props.startDate, startDate, unitOfTime.value)
+  return startDiff * cellWidth.value + 1
+}
+
+const entityLineStyle = (
+  timeElement,
+  root = false,
+  header = false,
+  expanded = false
+) => {
+  const style = {}
+  let color = timeElement.color
+  if (root) {
+    // is a person
+    color = isDarkTheme.value ? '#222' : '#EEF'
+  }
+  if (root) {
+    style['border-left'] = `1px solid ${color}`
+    style['border-top'] = `1px solid ${color}`
+    if (!expanded) {
+      style['border-bottom'] = `1px solid ${color}`
+    }
+    if (header) {
+      style.background = color
+    }
+  }
+  if (timeElement.expanded) {
+    style['margin-bottom'] = '0'
+  }
+  style['border-left'] = `1px solid ${color}`
+  style.color = isDarkTheme.value ? '#EEE' : '#111'
+  if (!isDarkTheme.value) {
+    style['border-color'] = '#BBE'
+  }
+  return style
+}
+
+const timebarStyle = (timeElement, root = false) => {
+  const style = {
+    left: `${getTimebarLeft(timeElement)}px`,
+    width: `${getTimebarWidth(timeElement)}px`,
+    cursor: timeElement.editable
+      ? !root && props.reassignable
+        ? 'all-scroll'
+        : 'ew-resize'
+      : 'default'
+  }
+  if (root) {
+    style['background-color'] = timeElement.color
+  }
+  return style
+}
+
+const timelineMultilineStyle = timeElement => {
+  return {
+    top: `${timeElement.line * 40 + 5}px`,
+    left: `${getTimebarLeft(timeElement)}px`
+  }
+}
+
+const timelineSubchildrenStyle = timeElement => {
+  const children = Array.from(timeElement.children.values())
+  const nbLines = children.reduce(
+    (acc, subChildren) => acc + getNbLines(subChildren),
+    0
+  )
+  const marginBottom = children.length * 10
+  return {
+    height: `${40 + 40 * nbLines + marginBottom + 2}px`,
+    'padding-top': '13px'
+  }
+}
+
+const timebarChildStyle = (
+  timeElement,
+  rootElement,
+  multiline = false,
+  opacityPercentage = 0,
+  opacityColor = 'transparent'
+) => {
+  const elementColor = timeElement.color || rootElement.color
+  return {
+    left: !multiline && `${getTimebarLeft(timeElement)}px`,
+    width: `${getTimebarWidth(timeElement)}px`,
+    cursor: timeElement.editable
+      ? props.reassignable
+        ? 'all-scroll'
+        : 'ew-resize'
+      : 'default',
+    background: opacityPercentage
+      ? `color-mix(in srgb, ${elementColor}, ${opacityColor} ${opacityPercentage}%)` // lighter color
+      : elementColor
+  }
+}
+
+const timesheetStyle = (
+  timesheet,
+  timeElement,
+  rootElement,
+  withEstimations
+) => {
+  return {
+    top: withEstimations ? '7px' : '18px',
+    left: `${getTimebarLeft(timesheet, true)}px`,
+    width: `${getTimebarWidth(timesheet)}px`,
+    background: timesheet.color || timeElement.color || rootElement.color
+  }
+}
+
+const timebarSubchildStyle = (timeElement, rootElement) => {
+  const color = timeElement.color || rootElement.color
+  const selected = isSelected(timeElement)
+  return {
+    left: `${getTimebarLeft(timeElement)}px`,
+    width: `${getTimebarWidth(timeElement)}px`,
+    cursor: timeElement.editable
+      ? props.reassignable
+        ? 'all-scroll'
+        : 'ew-resize'
+      : 'default',
+    top: `${5 + 38 * timeElement.line}px`,
+    background: `color-mix(in srgb, ${color} ${selected ? 80 : 40}%, transparent)`,
+    'box-shadow': `inset 0 0 1px 2px ${selected ? 'var(--background-selected)' : color}`
+  }
+}
+
+const timebarSubchildTitle = task => {
+  const name = task.entity.name
+  const startDate = task.startDate.format('YYYY-MM-DD')
+  const endDate = task.endDate.format('YYYY-MM-DD')
+  const duration = isRealSchedule.value
+    ? formatDuration(task.duration)
+    : formatDuration(task.estimation)
+  return `${name} (${startDate} - ${endDate}) ${duration} ${t('schedule.md')}`
+}
+
+const getTimebarLeft = timeElement => {
+  const startDate = timeElement.startDate || props.startDate
+  const startDiff = dateDiff(props.startDate, startDate, unitOfTime.value)
+  return startDiff * cellWidth.value + 3
+}
+
+const getTimebarWidth = timeElement => {
+  const startDate = timeElement.startDate || props.startDate
+  let endDate =
+    timeElement.endDate ||
+    (timeElement.startDate && timeElement.startDate.clone().add(1, 'days')) ||
+    props.startDate.clone().add(1, 'days')
+
+  if (
+    timeElement.man_days > 0 &&
+    !timeElement.end_date &&
+    !timeElement.endDate
+  ) {
+    const days = Math.ceil(timeElement.man_days)
+    endDate = addBusinessDays(startDate, days - 1)
+  }
+
+  const lengthDiff = dateDiff(startDate, endDate, unitOfTime.value)
+  if (lengthDiff > 0) {
+    return (lengthDiff + 1) * cellWidth.value - 6
+  } else {
+    return cellWidth.value - 4
+  }
+}
+
+// Children
+
+const expandRootElement = rootElement => {
+  if (rootElement.expanded) {
+    // clear selected items when collapsing the root element
+    selection.value.forEach(item => {
+      const taskRootElementId =
+        item.parentElement?.parentElement?.id || item.parentElement?.id
+      if (taskRootElementId === rootElement.id) {
+        removeFromSelection(item)
+      }
+    })
+  }
+
+  emit(
+    'root-element-expanded',
+    rootElement,
+    props.multiline || props.subchildren ? refreshItemPositions : undefined
+  )
+}
+
+const childNameStyle = (rootElement, index) => {
+  const isOdd = index % 2 === 0
+  const level = isOdd ? 0.7 : 0.9
+  return {
+    background: colors.fadeColor(rootElement.color, level)
+  }
+}
+
+const childrenStyle = (
+  rootElement,
+  isMultiline = false,
+  setBackground = false
+) => {
+  const style = {
+    'border-bottom': `1px solid ${rootElement.color}`,
+    'border-left': `1px solid ${rootElement.color}`
+  }
+  if (isMultiline) {
+    const nbLines = getNbLines(rootElement.children)
+    style.height = `${40 * nbLines + 10}px`
+
+    if (setBackground) {
+      style.background = colors.fadeColor(rootElement.color, 0.7)
+    }
+  }
+  return style
+}
+
+// Milestones
+
+const showEditMilestoneModal = (day, milestone) => {
+  if (isCurrentUserManager.value) {
+    modals.edit = true
+    if (milestone) {
+      Object.assign(milestoneToEdit, {
+        ...milestone,
+        date: parseDate(milestone.date)
+      })
+    } else {
+      Object.assign(milestoneToEdit, {
+        date: day,
+        name: undefined,
+        id: undefined
+      })
+    }
+  }
+}
+
+const hideEditMilestoneModal = () => {
+  modals.edit = false
+}
+
+const confirmEditMilestone = milestone => {
+  loading.edit = true
+  saveMilestone(milestone)
+    .then(() => {
+      modals.edit = false
+    })
+    .catch(err => {
+      console.error(err)
+      errors.edit = true
+    })
+    .finally(() => {
+      loading.edit = false
+    })
+}
+
+const removeMilestone = milestone => {
+  loading.edit = true
+  deleteMilestone(milestone)
+    .then(() => {
+      modals.edit = false
+    })
+    .catch(err => {
+      console.error(err)
+      errors.edit = true
+    })
+    .finally(() => {
+      loading.edit = false
+    })
+}
+
+const milestoneLineStyle = milestone => {
+  const startDate = parseDate(props.startDate.format('YYYY-MM-DD'))
+  const milestoneDate = parseDate(milestone.date)
+  if (startDate.isSameOrBefore(milestoneDate)) {
+    const lengthDiffVal = dateDiff(startDate, milestoneDate, unitOfTime.value)
+    return {
+      left: `${(lengthDiffVal + 0.5) * cellWidth.value}px`
+    }
+  } else {
+    return {
+      display: 'none'
+    }
+  }
+}
+
+const addMilestoneTitle = day => {
+  return `${t('schedule.milestone.add_milestone')} ${day.format('YYYY-MM-DD')}`
+}
+
+const checkUserIsAllowed = (item, person) => {
+  if (!item) {
+    return false
+  }
+  const production = openProductions.value.find(
+    ({ id }) => id === item.project_id
+  )
+  const isTeamMember = production.team.includes(person.id)
+  const isDepartmentMember =
+    !person.departments.length ||
+    !item.department ||
+    person.departments.includes(item.department.id)
+  return isTeamMember && isDepartmentMember
+}
+
+const onTaskDragEnter = (event, rootElement) => {
+  // HACK: the getData doesn't work on dragEnter, we use a "task-type-*" data key instead (key must be lowercase)
+  const draggedItemTaskType = event.dataTransfer.types.find(
+    dataKey => dataKey === `task-type-${rootElement.task_type_id}`
+  )
+  if (!draggedItemTaskType) {
+    const item = props.draggedItems?.[0]
+    const isAllowed = checkUserIsAllowed(item, rootElement)
+    if (!isAllowed) {
+      return
+    }
+  }
+  event.currentTarget.classList.add('droppable')
+}
+
+const onTaskDragOver = event => {
+  event.preventDefault()
+}
+
+const onTaskDragLeave = event => {
+  event.target.classList.remove('droppable')
+}
+
+const onTaskDrop = (event, rootElement) => {
+  event.target.classList.remove('droppable')
+
+  let item = props.draggedItems?.[0]
+  if (!item) {
+    const entityId = event.dataTransfer.getData('entityId')
+    const taskTypeId = event.dataTransfer.getData('taskTypeId')
+    if (!entityId || taskTypeId !== rootElement.task_type_id) {
+      return // invalid task type
+    }
+    item = { entity_id: entityId }
+  } else if (!checkUserIsAllowed(item, rootElement)) {
+    return // invalid user rights
+  }
+
+  const position =
+    timelineContentWrapperRef.value.scrollLeft +
+    getClientX(event) -
+    300 -
+    cellWidth.value * 1.5
+  const dayPosition = Math.floor(position / cellWidth.value)
+  const dropDate = props.startDate.clone().add(dayPosition, 'days')
+  const startDate = addBusinessDays(dropDate, 0, rootElement.daysOff)
+  const endDate = item.estimation
+    ? addBusinessDays(
+        startDate,
+        minutesToDays(organisation.value, item.estimation) - 1,
+        rootElement.daysOff
+      )
+    : startDate
+
+  // convert to schedule item
+  item.full_entity_name = `${item.entity_type_name} / ${item.entity_name}`
+  item.start_date = startDate.format('YYYY-MM-DD')
+  item.due_date = endDate.format('YYYY-MM-DD')
+  item.parentElement = rootElement
+
+  emit(
+    'item-drop',
+    item,
+    rootElement,
+    props.multiline ? refreshItemPositions : undefined
+  )
+}
+
+const exportData = () => {
+  return {
+    header: daysAvailable.value,
+    hierarchy: props.hierarchy
+  }
+}
+
+// Watchers
+
+watch(
+  () => props.startDate,
+  () => {
+    resetScheduleSize()
+  }
+)
+
+watch(
+  () => props.endDate,
+  () => {
+    resetScheduleSize()
+  }
+)
+
+watch(
+  () => props.zoomLevel,
+  () => {
+    resetScheduleSize()
+    refreshAllItemPositions()
+    onTimelineScroll(null, { scrollTop: 0, scrollLeft: 0 })
+  }
+)
+
+watch(
+  () => props.isLoading,
+  () => {
+    nextTick(resetScheduleSize)
+  }
+)
+
+watch(
+  () => props.height,
+  () => {
+    nextTick(resetScheduleSize)
+  }
+)
+
+watch(currentElement, () => {
+  if (currentElement.value && currentElement.value.task_type_id) {
+    const task = taskMap.value.get(currentElement.value.id)
+    if (task) {
+      store.commit('UPDATE_TASK', {
+        task,
+        updatedAt: formatFullDate(moment())
+      })
+    }
+  }
+})
+
+watch(
+  currentProduction,
+  () => {
+    if (props.withMilestones) {
+      loadMilestones(currentProduction.value)
+    }
+  },
+  { immediate: true }
+)
+
+// Lifecycle
+
+onMounted(() => {
+  domEvents = [
+    ['mousemove', onMouseMove],
+    ['touchmove', onMouseMove],
+    ['mouseup', stopBrowsing],
+    ['mouseleave', stopBrowsing],
+    ['touchend', stopBrowsing],
+    ['touchcancel', stopBrowsing],
+    ['resize', resetScheduleSize]
+  ]
+  resetScheduleSize()
+  addEvents(domEvents)
+})
+
+onBeforeUnmount(() => {
+  removeEvents(domEvents)
+  document.body.style.cursor = 'default'
+})
+
+defineExpose({
+  exportData,
+  getNbSubChildren,
+  refreshAllItemPositions,
+  refreshItemPositions,
+  refreshManDays,
+  resetScheduleSize,
+  scrollToDate,
+  scrollToToday,
+  setScrollPosition
+})
+
+/**
+ * Set the position of items in the schedule, avoiding collisions.
+ * Add a `line` attribute to each item.
+ *
+ * @param {Array<Object>} items - The list of items to position.
+ * @param {Moment.unitOfTime} unitOfTime - A unit of time (eg. 'days', 'weeks', 'months', ...).
+ * @returns {Array<Object>} The list of items with updated positions.
+ */
+const setItemPositions = (items, unitOfTime = 'days') => {
+  if (!items?.length) {
+    return
+  }
+  const attributeName = 'line'
+  const matrix = []
+  const minDate = moment
+    .min(items.map(item => item.startDate))
+    .clone()
+    .startOf(unitOfTime)
+  const maxDate = moment
+    .max(items.map(item => item.endDate))
+    .clone()
+    .endOf(unitOfTime)
+  const nbColumns = maxDate.diff(minDate, unitOfTime) + 1
+
+  items.forEach(item => {
+    const start = item.startDate
+      .clone()
+      .startOf(unitOfTime)
+      .diff(minDate, unitOfTime)
+    const end = item.endDate.clone().endOf(unitOfTime).diff(minDate, unitOfTime)
+    const line = getFreeLinePosition(item.id, start, end, matrix)
+    item[attributeName] = line
+  })
+
+  function getFreeLinePosition(value, start, end, matrix, line = 0) {
+    for (let index = start; index <= end; index++) {
+      // if empty line
+      if (!matrix[line]) {
+        matrix.push(Array(nbColumns).fill(0))
+        index = end
+      }
+      // if collision on line
+      else if (matrix[line][index]) {
+        // go to next line
+        return getFreeLinePosition(value, start, end, matrix, line + 1)
+      }
+      // if no collision for the whole item
+      if (index === end) {
+        // save item in matrix
+        matrix[line].fill(value, start, end + 1)
+        return line
+      }
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.dark {
+  .entities {
+    background: inherit;
+  }
+
+  .schedule.zoom-level-0 {
+    .timeline-content {
+      background-image: url('@/assets/background/schedule-dark-1.svg');
+    }
+  }
+
+  .schedule.zoom-level-1 {
+    .timeline-content {
+      background-image: url('@/assets/background/schedule-dark-1-weekend.svg');
+    }
+  }
+
+  .schedule.zoom-level-2 {
+    .timeline-content {
+      background-image: url('@/assets/background/schedule-dark-2-weekend.svg');
+    }
+  }
+
+  .schedule.zoom-level-3 {
+    .timeline-content {
+      background-image: url('@/assets/background/schedule-dark-3-weekend.svg');
+    }
+  }
+
+  .schedule.zoom-level-4 {
+    .timeline-content {
+      background-image: url('@/assets/background/schedule-dark-4-weekend.svg');
+    }
+  }
+
+  .child-element-name {
+    color: $white;
+  }
+
+  .timeline {
+    .timeline-header {
+      background: transparent;
+      color: $white;
+
+      .day {
+        .day-number {
+          color: $white;
+        }
+
+        .day-name {
+          margin: 0;
+          padding-bottom: 0;
+          &.new-month,
+          &.new-week {
+            border-left: 2px solid $white;
+          }
+        }
+
+        .month-name {
+          background: $dark-grey-2;
+          border-left: 2px solid $white;
+          color: $white;
+        }
+      }
+    }
+
+    .timeline-content-wrapper {
+      .timeline-content {
+        .entity-line.child-line {
+          .timebar {
+            color: $dark-grey;
+          }
+        }
+
+        .milestone-vertical-line {
+          border-left: 1px dashed $white;
+        }
+      }
+    }
+  }
+
+  .expand,
+  .man-day-input {
+    color: $white;
+  }
+
+  .total-man-days {
+    background: $dark-grey-2;
+    color: $white;
+  }
+
+  .entity-name {
+    .man-days-unit {
+      color: $white;
+    }
+  }
+
+  .child-name .entity-name span {
+    color: $white;
+  }
+
+  .milestone {
+    .milestone-tooltip {
+      background: $dark-grey-lighter;
+      border: 1px solid $dark-grey;
+      box-shadow: 0 2px 2px 0 $dark-grey-strong;
+    }
+    .milestone-tooltip:after,
+    .milestone-tooltip:before {
+      border-color: transparent;
+      border-top-color: $dark-grey-lighter;
+    }
+  }
+}
+
+.schedule-wrapper {
+  position: relative;
+  height: 100%;
+}
+
+.schedule {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  bottom: 0;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: row;
+}
+
+.entities {
+  background: $white;
+  min-width: 300px;
+  padding-bottom: 20px; //hack due to custom scrollbar
+  overflow: hidden;
+  z-index: 2;
+
+  .entity-line {
+    max-width: 300px;
+    min-width: 300px;
+  }
+}
+
+.status-date {
+  position: absolute;
+  top: 2px;
+  width: 4px;
+  height: 36px;
+  z-index: 100;
+
+  .dark & {
+    box-shadow: $grey 0 0 1px 1px;
+  }
+
+  &-wip {
+    background-color: blue;
+    text-align: left;
+
+    &.status-date-gap {
+      transform: translateX(calc(-100% - 2px));
+    }
+  }
+  &-wfa {
+    background-color: purple;
+    text-align: center;
+  }
+  &-done {
+    background-color: green;
+    text-align: right;
+
+    &.status-date-gap {
+      transform: translateX(calc(100% + 2px));
+    }
+  }
+}
+
+.entity-name-list {
+  padding-top: 85px;
+
+  &.without-milestones {
+    padding-top: 55px;
+  }
+}
+
+.entity-line {
+  font-size: 1.2em;
+  height: 40px;
+  margin-bottom: 10px;
+  padding: 0.5em;
+
+  .flexrow-item {
+    margin: 0;
+
+    &.mr1 {
+      margin-right: 0.5em;
+    }
+  }
+
+  .expand {
+    color: $white;
+    cursor: pointer;
+    margin-right: 0.5em;
+  }
+
+  .root-element-link,
+  .root-element-link + * {
+    margin-left: 0.5em;
+  }
+
+  &.child-line {
+    height: 40px;
+    margin-bottom: 0;
+    font-size: 1em;
+
+    &:not(.multiline) {
+      &:nth-child(odd) {
+        background: rgba(200, 200, 200, 0.2);
+      }
+    }
+  }
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 0;
+
+  .timeline-header {
+    white-space: nowrap;
+    position: relative;
+    margin-left: 2px;
+    padding-right: 20px; //hack due to custom scrollbar
+    padding-bottom: 0;
+    overflow: hidden;
+    z-index: 0;
+    min-height: 85px;
+
+    &.without-milestones {
+      min-height: 54px;
+    }
+
+    .day {
+      display: inline-block;
+      font-size: 0.8em;
+
+      &.without-milestones {
+        margin-top: 17px;
+      }
+
+      &.week {
+        margin-top: 8px;
+      }
+
+      &.without-milestones.week {
+        margin-top: 20px;
+      }
+
+      .week-number {
+        color: $grey;
+        display: inline-block;
+        font-size: 0.8em;
+        padding-left: 3px;
+      }
+
+      .day-name {
+        color: $grey;
+        padding-left: 1px;
+        text-align: center;
+        text-transform: uppercase;
+
+        &.new-week {
+          border-left: 2px solid black;
+
+          .zoom-level-1 & {
+            border-left: none;
+          }
+        }
+      }
+
+      .day-number {
+        color: black;
+        padding-top: 0.5em;
+      }
+
+      .day-off-icon {
+        color: $white;
+        position: absolute;
+        top: -1px;
+        z-index: 10000;
+      }
+
+      .month-name {
+        background: $white;
+        border-left: 2px solid black;
+        bottom: 0;
+        color: black;
+        font-size: 0.9em;
+        padding-bottom: 24px;
+        padding-left: 0.5em;
+        top: 10px;
+        text-transform: uppercase;
+        position: absolute;
+        z-index: -1;
+      }
+    }
+  }
+
+  .timeline-content-wrapper {
+    margin-left: 2px;
+    overflow: auto;
+
+    .timeline-content {
+      position: relative;
+      overflow: hidden;
+
+      .timeline-position {
+        visibility: hidden;
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: rgba(200, 255, 200, 0.3);
+        z-index: 100;
+
+        &.today {
+          visibility: visible;
+          background: rgba(255, 200, 255, 0.3);
+        }
+      }
+
+      .timeline-element {
+        position: relative;
+      }
+
+      .milestone-vertical-line {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        border-left: 1px dashed black;
+        margin-left: -0.5px;
+        z-index: 100;
+      }
+
+      .entity-line {
+        width: 100%;
+        position: relative;
+
+        &.multiline {
+          position: absolute;
+          width: auto;
+
+          .timebar {
+            display: flex;
+            align-items: center;
+            height: calc(100% - 3px);
+            padding: 2px;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+          }
+        }
+
+        .timebar {
+          position: absolute;
+          top: 0;
+          height: 14px;
+          border-radius: 0.2em;
+          display: flex;
+          z-index: 101;
+
+          &.selected {
+            box-shadow: 0 0 0 3px var(--background-selected);
+          }
+
+          .timebar-center {
+            width: 100%;
+          }
+
+          .timebar-left-hand {
+            cursor: w-resize;
+            width: 30px;
+          }
+
+          .timebar-right-hand {
+            cursor: e-resize;
+            width: 30px;
+          }
+        }
+
+        .subchildren .subchild .timebar {
+          position: absolute;
+          color: var(--text-strong);
+          height: 34px;
+          line-height: 34px;
+          font-size: 12px;
+          padding: 0 5px;
+          white-space: nowrap;
+        }
+
+        .timebar-wrapper {
+          .timebar {
+            width: 100%;
+            height: 100%;
+          }
+        }
+        &.child-line {
+          padding: 0;
+
+          &.multiline .timebar {
+            top: 0;
+            font-size: 0.8em;
+          }
+
+          .timebar {
+            position: relative;
+            overflow: initial;
+            background: rgba(0, 0, 50, 0.2);
+            top: 13px;
+            font-size: 0.6em;
+
+            &.invalid {
+              box-shadow: 0 0 4px 2px $red;
+            }
+
+            &.with-timesheets {
+              top: 18px;
+            }
+
+            &.timebar-ghost {
+              position: absolute;
+
+              &-before {
+                margin-top: -7px;
+              }
+              &-after {
+                margin-top: 7px;
+              }
+            }
+
+            &.timebar-subchildren {
+              top: 0;
+              height: 20px;
+              font-size: 12px;
+              font-weight: 600;
+            }
+          }
+
+          .timebar-left-hand,
+          .timebar-right-hand {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 20px;
+          }
+          .timebar-left-hand {
+            left: -12px;
+          }
+          .timebar-right-hand {
+            right: -12px;
+          }
+
+          .timesheet {
+            position: absolute;
+            height: 6px;
+            border-radius: 2px;
+            z-index: 101;
+            transition: top 0.2s;
+          }
+        }
+      }
+    }
+
+    .timeline-content:hover {
+      .timeline-position {
+        visibility: visible;
+      }
+    }
+  }
+}
+
+.zoom-level-0 {
+  .timeline-content {
+    background-image: url('@/assets/background/schedule-white-1.svg');
+  }
+  .day {
+    width: 20px;
+  }
+  .milestone-tooltip {
+    left: 10px;
+  }
+}
+
+.zoom-level-1 {
+  .timeline-content {
+    background-image: url('@/assets/background/schedule-white-1-weekend.svg');
+  }
+  .day {
+    width: 20px;
+  }
+  .milestone-tooltip {
+    left: 10px;
+  }
+}
+
+.schedule.zoom-level-2 {
+  .timeline-content {
+    background-image: url('@/assets/background/schedule-white-2-weekend.svg');
+  }
+  .day {
+    width: 40px;
+  }
+  .milestone-tooltip {
+    left: 20px;
+  }
+}
+
+.schedule.zoom-level-3 {
+  .timeline-content {
+    background-image: url('@/assets/background/schedule-white-3-weekend.svg');
+  }
+  .day {
+    width: 60px;
+  }
+  .milestone-tooltip {
+    left: 30px;
+  }
+}
+
+.schedule.zoom-level-4 {
+  .timeline-content {
+    background-image: url('@/assets/background/schedule-white-4-weekend.svg');
+  }
+  .day {
+    width: 120px;
+  }
+  .milestone-tooltip {
+    left: 60px;
+  }
+}
+
+.entity-name {
+  display: flex;
+  align-items: center;
+  line-height: 1.1em;
+
+  &.root {
+    border-top-left-radius: 10px;
+    border-bottom-left-radius: 10px;
+  }
+
+  &.root.expanded {
+    border-bottom-left-radius: 0;
+  }
+
+  input {
+    width: 30px;
+    text-align: right;
+    background: transparent;
+    margin-right: 0.2em;
+    font-size: 1.1em;
+  }
+
+  .man-days-unit {
+    color: $dark-grey;
+    font-size: 0.8em;
+    margin-right: 0.3em;
+    display: inline;
+  }
+
+  .avatar {
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.child-name .entity-name span.man-days-unit-wrapper {
+  padding-left: 0;
+  width: 60px;
+  text-align: right;
+}
+
+.children-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.children {
+  position: relative;
+  margin-bottom: 1em;
+  min-height: 40px;
+}
+.timeline-element:last-child .children {
+  margin-bottom: 0;
+}
+
+.child {
+  padding-bottom: 1px;
+  padding-top: 1px;
+}
+
+.child-name .entity-name span {
+  color: $dark-grey;
+  padding-left: 2.5em;
+
+  .filler {
+    margin: 0;
+  }
+}
+
+.total-man-days {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  position: absolute;
+  background: $white;
+  height: 85px;
+  min-width: 300px;
+  padding-bottom: 2px;
+  padding-left: 5px;
+  padding-right: 5px;
+  z-index: 2;
+
+  .actions .button {
+    opacity: 0.5;
+
+    &:hover {
+      opacity: 1;
+    }
+  }
+
+  .total-value {
+    font-size: 20px;
+  }
+
+  &.without-milestones {
+    padding-top: 20px;
+    height: 54px;
+  }
+}
+
+.child-spinner {
+  font-size: 10px;
+  margin: 15px 10px;
+}
+
+.milestone {
+  min-height: 48px;
+  text-align: center;
+
+  .day.new-week & {
+    transform: translateY(16.5px);
+  }
+
+  .flexrow-item {
+    margin-left: 5px;
+    margin-right: 0;
+  }
+
+  .bull {
+    font-size: 20px;
+    line-height: 10px;
+  }
+
+  .milestone-tooltip {
+    visibility: hidden;
+    display: inline-block;
+    border: 1px solid #eee;
+    border-radius: 5px;
+    box-shadow: 0 2px 2px 0 #eee;
+    font-size: 0.8em;
+    font-weight: bold;
+    padding: 2px 5px;
+    position: relative;
+    border: 1px solid #eee;
+    min-width: 100px;
+    text-align: center;
+    top: -5px;
+    background: $white;
+    z-index: 100;
+    transform: translateX(-50%);
+  }
+
+  &:hover {
+    .milestone-tooltip {
+      visibility: visible;
+    }
+  }
+
+  .milestone-tooltip:after,
+  .milestone-tooltip:before {
+    top: 100%;
+    left: 50%;
+    border: solid transparent;
+    content: ' ';
+    height: 0;
+    width: 0;
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .milestone-tooltip:after {
+    border-color: rgba(255, 255, 255, 0);
+    border-top-color: $white;
+    border-width: 5px;
+    margin-left: -5px;
+  }
+  .milestone-tooltip:before {
+    border-color: rgba(238, 238, 238, 0);
+    border-top-color: #eeeeee;
+    border-width: 6px;
+    margin-left: -6px;
+  }
+}
+
+.root-element-name {
+  padding-left: 10px;
+  white-space: nowrap;
+
+  color: #222;
+
+  .dark & {
+    color: $white;
+  }
+}
+
+.child-element-name {
+  padding-left: 10px;
+  color: $grey-strong;
+}
+
+.date-widget {
+  height: 20px;
+  padding-top: 3px;
+
+  .add-milestone {
+    display: none;
+    cursor: pointer;
+    text-align: center;
+
+    .button {
+      background: black;
+      border: none;
+      color: $white;
+      height: 20px;
+      margin-top: -2px;
+      padding: 0;
+      width: 20px;
+    }
+  }
+
+  &.with-milestones:hover {
+    .add-milestone {
+      background: $light-green-light;
+      display: block;
+    }
+
+    .day-name {
+      display: none;
+    }
+  }
+}
+
+.hidden-milestones {
+  margin-top: 43px;
+}
+
+.timebar-wrapper {
+  position: absolute;
+  height: 30px;
+  top: 4px;
+  padding: 0;
+  border-radius: 4px;
+
+  &.thinner {
+    height: 14px;
+    top: 14px;
+  }
+}
+
+.day-off {
+  position: absolute;
+  width: 19px;
+  height: 100%;
+  line-height: 40px;
+  text-align: center;
+  color: $dark-grey-light;
+  background-color: #f0f0f0;
+
+  .dark & {
+    color: $white;
+    background-color: #43474d;
+  }
+
+  &.day-off-sub-zone {
+    background-color: initial;
+  }
+
+  .day-off-icon {
+    position: absolute;
+    left: 0;
+    top: 15px;
+    width: 100%;
+    z-index: 100;
+  }
+}
+
+.day-name-off,
+.weekend {
+  background-color: rgba(200, 200, 200, 0.3);
+
+  .dark & {
+    background-color: rgba(200, 200, 200, 0.1);
+  }
+}
+
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+.dark {
+  .sub-zone {
+    opacity: 0.8;
+  }
+}
+.sub-zone {
+  background: $black;
+  position: absolute;
+  opacity: 0.4;
+  top: 0;
+  bottom: 0;
+}
+
+.droppable {
+  background-color: rgba(var(--background-selectable-rgb), 0.5) !important;
+
+  * {
+    pointer-events: none;
+  }
+}
+
+.subchildren {
+  margin-top: 7px;
+}
+
+.subchild-label {
+  display: flex;
+  padding: 5px 5px 5px 15px;
+  margin-left: 40px;
+  margin-bottom: 10px;
+  align-items: center;
+  gap: 10px;
+  border-top-left-radius: 15px;
+  border-bottom-left-radius: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.subchild {
+  position: relative;
+}
+
+.subchild + .subchild {
+  margin-top: 10px;
+}
+
+.subchild,
+.subchild-label {
+  box-shadow: 0 0 1px 0 $dark-grey-lighter;
+
+  .dark & {
+    box-shadow: 0 0 1px 0 $white;
+  }
+}
+
+.subchild-label:nth-child(even),
+.subchild:nth-child(odd) {
+  background-color: rgba(0, 0, 0, 0.15);
+}
+
+.subchild-label:nth-child(odd),
+.subchild:nth-child(even) {
+  background-color: rgba(0, 0, 0, 0.05);
+}
+
+.subchild {
+  .day-off {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: -1px;
+
+    .day-off-icon {
+      position: initial;
+    }
+  }
+
+  &:nth-child(odd) {
+    .day-off {
+      background-color: #c4c4c4;
+
+      .dark & {
+        background-color: #515357;
+      }
+    }
+  }
+
+  &:nth-child(even) {
+    .day-off {
+      background-color: #e2e2e2;
+
+      .dark & {
+        background-color: #414349;
+      }
+    }
+  }
+}
+</style>

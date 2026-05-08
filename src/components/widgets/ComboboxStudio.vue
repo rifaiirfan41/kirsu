@@ -1,0 +1,220 @@
+<template>
+  <div>
+    <label class="label" v-if="label.length">
+      {{ label }}
+    </label>
+    <div
+      class="studio-combo"
+      :class="{
+        opened: showStudioList,
+        rounded
+      }"
+      :style="{ width: `${width}px` }"
+    >
+      <div class="flexrow" @click="toggleStudioList">
+        <div class="selected-studio-line flexrow-item">
+          <studio-name :studio="currentStudio" v-if="currentStudio" />
+        </div>
+        <chevron-down-icon class="down-icon flexrow-item" />
+      </div>
+      <div
+        class="select-input"
+        :style="{
+          'max-height': `${maxHeightSelectInput}px`,
+          width: `${width}px`,
+          top: rounded ? '30px' : '37px'
+        }"
+        v-if="showStudioList"
+      >
+        <div
+          class="studio-line"
+          :key="studio.id"
+          @click="selectStudio(studio)"
+          v-for="studio in studioList"
+        >
+          <studio-name :studio="studio" />
+        </div>
+      </div>
+    </div>
+    <combobox-mask :displayed="showStudioList" @click="toggleStudioList" />
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useStore } from 'vuex'
+import { ChevronDownIcon } from 'lucide-vue-next'
+
+import { useCombobox } from '@/composables/combobox'
+
+import ComboboxMask from '@/components/widgets/ComboboxMask.vue'
+import StudioName from '@/components/widgets/StudioName.vue'
+
+const { t } = useI18n()
+const store = useStore()
+
+const props = defineProps({
+  label: {
+    default: '',
+    type: String
+  },
+  maxHeightSelectInput: {
+    default: 200,
+    type: Number
+  },
+  rounded: {
+    default: false,
+    type: Boolean
+  },
+  modelValue: {
+    default: '',
+    type: String
+  },
+  width: {
+    default: 250,
+    type: Number
+  },
+  withEmptyChoice: {
+    default: true,
+    type: Boolean
+  },
+  allStudiosLabel: {
+    default: false,
+    type: Boolean
+  }
+})
+
+const emit = defineEmits(['update:modelValue'])
+
+const {
+  showList: showStudioList,
+  toggle: toggleStudioList,
+  select: selectStudio
+} = useCombobox(emit)
+
+const studios = computed(() => store.getters.studios)
+const studioMap = computed(() => store.getters.studioMap)
+
+const studioList = computed(() => {
+  const studiosCopy = [...studios.value]
+
+  if (props.withEmptyChoice) {
+    return [
+      {
+        color: '#aaa',
+        id: null,
+        name: props.allStudiosLabel
+          ? t('studios.all_studios')
+          : t('studios.no_studio')
+      },
+      ...studiosCopy
+    ]
+  }
+  return studiosCopy
+})
+
+const currentStudio = computed(() => {
+  if (!props.modelValue) {
+    return studioList.value[0]
+  }
+  return (
+    studioMap.value.get(props.modelValue) ??
+    studioList.value.find(({ id }) => id === props.modelValue)
+  )
+})
+</script>
+
+<style lang="scss" scoped>
+.dark {
+  .select-input,
+  .selected-studio-line,
+  .studio-line,
+  .studio-combo {
+    color: var(--text);
+    background: $dark-grey-light;
+    border-color: $dark-grey;
+  }
+
+  .studio-line:hover {
+    background: $dark-purple;
+  }
+}
+
+.studio-combo {
+  background: var(--background);
+  border: 1px solid $light-grey-light;
+  user-select: none;
+  cursor: pointer;
+  border-radius: 10px;
+  margin: 0;
+  max-width: 100%;
+  padding: 0.15em;
+  position: relative;
+
+  &:hover {
+    border: 1px solid $green;
+  }
+
+  &.opened {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+.selected-studio-line {
+  background: transparent;
+  padding: 0.2em;
+  flex: 1;
+}
+
+.studio-line {
+  background: var(--background);
+  cursor: pointer;
+  padding: 0.2em;
+  margin: 0;
+
+  &:hover {
+    background: $purple;
+  }
+}
+
+.down-icon {
+  color: $green;
+  cursor: pointer;
+  width: 15px;
+  min-width: 15px;
+  margin-right: 0.4em;
+}
+
+.select-input {
+  background: var(--background);
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+  position: absolute;
+  border: 1px solid $light-grey-light;
+  z-index: 300;
+  margin-left: -1px;
+  overflow-y: auto;
+  left: 0;
+}
+
+.field .label {
+  padding-top: 5px;
+}
+
+.rounded {
+  border-radius: 10px;
+
+  &.opened {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .selected-studio-line {
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: 50px;
+  }
+}
+</style>
