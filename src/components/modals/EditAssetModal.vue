@@ -1,368 +1,200 @@
 <template>
-  <div
-    :class="{
-      modal: true,
-      'is-active': active
-    }"
-  >
-    <div class="modal-background" @click="$emit('cancel')"></div>
+<div :class="{
+  'modal': true,
+  'is-active': active
+}">
+  <div class="modal-background"></div>
+  <div class="modal-content">
+    <div class="box">
 
-    <div class="modal-content">
-      <div class="box">
-        <h1 class="title" v-if="assetToEdit?.id">
-          {{ $t('assets.edit_title') }} {{ assetToEdit.name }}
-        </h1>
-        <h1 class="title" v-else>
-          {{ $t('assets.new_asset') }}
-        </h1>
+      <h1 class="title" v-if="assetToEdit">
+        {{ $t("assets.edit_title") }} {{ assetToEdit.name }}
+      </h1>
+      <h1 class="title" v-else>
+        {{ $t("assets.new_asset") }}
+      </h1>
 
-        <form @submit.prevent>
-          <combobox
-            :label="$t('assets.fields.type')"
-            :options="productionAssetTypeOptions"
-            v-model="form.entity_type_id"
-          />
-          <combobox
-            ref="episodeField"
-            :label="$t('assets.fields.episode')"
-            :options="episodeOptions"
-            required
-            v-model="form.source_id"
-            v-if="isTVShow"
-          />
-          <text-field
-            ref="nameField"
-            :label="$t('assets.fields.name')"
-            :maxlength="160"
-            v-model.trim="form.name"
-            @enter="runConfirmation"
-            v-focus
-          />
-          <textarea-field
-            ref="descriptionField"
-            :label="$t('assets.fields.description')"
-            v-model="form.description"
-            @keyup.ctrl.enter="runConfirmation"
-            @keyup.meta.enter="runConfirmation"
-          />
-          <text-field
-            ref="resolutionField"
-            :label="$t('shots.fields.resolution')"
-            :placeholder="currentProduction?.resolution"
-            v-model.trim="form.data.resolution"
-            @enter="runConfirmation"
-          />
-          <template v-if="assetToEdit">
-            <metadata-field
-              :key="descriptor.id"
-              :descriptor="descriptor"
-              :entity="assetToEdit"
-              @enter="runConfirmation"
-              v-model="form.data[descriptor.field_name]"
-              v-for="descriptor in assetMetadataDescriptors"
-            />
-          </template>
-          <combobox-boolean
-            :label="$t('assets.fields.shared')"
-            v-model="form.is_shared"
-            @enter="runConfirmation"
-          />
-        </form>
+      <form v-on:submit.prevent>
+        <combobox
+          :label="$t('assets.fields.production')"
+          :options="getOpenProductionOptions"
+          v-model="form.project_id"
+        >
+        </combobox>
+        <combobox
+          :label="$t('assets.fields.type')"
+          :options="getAssetTypeOptions"
+          v-model="form.entity_type_id"
+        >
+        </combobox>
+        <text-field
+          ref="nameField"
+          :label="$t('assets.fields.name')"
+          v-model="form.name"
+          @enter="confirmAndStayClicked"
+          v-focus
+        >
+        </text-field>
+      </form>
 
-        <div class="has-text-right">
-          <a
-            :class="{
-              button: true,
-              'is-primary': true,
-              'is-loading': isLoadingStay
-            }"
-            @click="confirmAndStayClicked"
-            v-if="!assetToEdit?.id"
-          >
-            {{ $t('main.confirmation_and_stay') }}
-          </a>
-          <a
-            :class="{
-              button: true,
-              'is-primary': true,
-              'is-loading': isLoading
-            }"
-            @click="confirmClicked"
-          >
-            {{ $t('main.confirmation') }}
-          </a>
-          <button class="button is-link" @click="$emit('cancel')">
-            {{ $t('main.close') }}
-          </button>
-          <p class="error has-text-right info-message" v-if="isError">
-            {{ $t('assets.edit_fail') }}
-          </p>
-          <p class="success has-text-right info-message" v-if="isSuccess">
-            {{ assetSuccessText }}
-          </p>
-        </div>
-      </div>
+      <p class="has-text-right">
+        <a
+          :class="{
+            button: true,
+            'is-primary': true,
+            'is-loading': isLoadingStay
+          }"
+          @click="confirmAndStayClicked"
+          v-if="!assetToEdit || !assetToEdit.id"
+        >
+          {{ $t("main.confirmation_and_stay") }}
+        </a>
+        <a
+          :class="{
+            button: true,
+            'is-primary': true,
+            'is-loading': isLoading
+          }"
+          @click="confirmClicked"
+        >
+          {{ $t("main.confirmation") }}
+        </a>
+        <router-link
+          :to="cancelRoute"
+          class="button is-link">
+          {{ $t("main.cancel") }}
+        </router-link>
+        <p class="error has-text-right info-message" v-if="isError">
+          {{ $t("assets.edit_fail") }}
+        </p>
+        <p class="success has-text-right info-message">
+          {{ assetSuccessText }}
+        </p>
+      </p>
     </div>
   </div>
+</div>
 </template>
 
 <script>
-import { mapGetters } from 'vuex'
-
-import { modalMixin } from '@/components/modals/base_modal'
-
-import Combobox from '@/components/widgets/Combobox.vue'
-import ComboboxBoolean from '@/components/widgets/ComboboxBoolean.vue'
-import MetadataField from '@/components/widgets/MetadataField.vue'
-import TextField from '@/components/widgets/TextField.vue'
-import TextareaField from '@/components/widgets/TextareaField.vue'
+import { mapGetters, mapActions } from 'vuex'
+import TextField from '../widgets/TextField'
+import Combobox from '../widgets/Combobox'
 
 export default {
   name: 'edit-asset-modal',
-
-  mixins: [modalMixin],
-
   components: {
-    Combobox,
-    ComboboxBoolean,
-    MetadataField,
     TextField,
-    TextareaField
+    Combobox
   },
 
-  props: {
-    active: {
-      type: Boolean,
-      default: false
-    },
-    text: {
-      type: String,
-      default: ''
-    },
-    isError: {
-      type: Boolean,
-      default: false
-    },
-    isLoading: {
-      type: Boolean,
-      default: false
-    },
-    isLoadingStay: {
-      type: Boolean,
-      default: false
-    },
-    isSuccess: {
-      type: Boolean,
-      default: false
-    },
-    assetToEdit: {
-      type: Object,
-      default: () => {}
-    }
-  },
+  props: [
+    'onConfirmClicked',
+    'text',
+    'active',
+    'cancelRoute',
+    'isError',
+    'isLoading',
+    'isLoadingStay',
+    'isSuccess',
+    'assetToEdit',
+    'errorText'
+  ],
 
-  emits: ['cancel', 'confirm', 'confirm-and-stay'],
-
-  data() {
-    return {
-      form: {
-        name: '',
-        description: '',
-        source_id: 'null',
-        data: {
-          resolution: ''
+  data () {
+    if (this.assetToEdit && this.assetToEdit.id) {
+      return {
+        form: {
+          name: this.assetToEdit.name,
+          asset_type_id: this.assetToEdit.entity_type_id,
+          production_id: this.assetToEdit.project_id
         },
-        is_shared: 'false'
-      },
-      assetSuccessText: ''
+        assetSuccessText: ''
+      }
+    } else {
+      return {
+        form: {
+          name: '',
+          entity_type_id: '',
+          project_id: ''
+        },
+        assetSuccessText: ''
+      }
     }
-  },
-
-  mounted() {
-    this.resetForm()
-    this.assetSuccessText = ''
   },
 
   computed: {
     ...mapGetters([
       'assets',
       'assetCreated',
-      'assetMetadataDescriptors',
+
       'assetTypes',
-      'currentProduction',
-      'currentEpisode',
-      'episodes',
-      'isTVShow',
-      'productionAssetTypes',
-      'productionAssetTypeOptions',
-      'openProductions'
-    ]),
-
-    resolution() {
-      return this.assetToEdit.data?.resolution || ''
-    },
-
-    episodeOptions() {
-      const options = this.episodes.map(episode => {
-        return {
-          label: episode.name,
-          value: episode.id
-        }
-      })
-      if (this.currentProduction.production_style !== 'video-game') {
-        options.unshift({
-          label: this.$t('main.main_pack'),
-          value: 'null'
-        })
-      }
-      return options
-    }
+      'openProductions',
+      'getAssetTypeOptions',
+      'getOpenProductionOptions'
+    ])
   },
 
   methods: {
-    validateForm() {
-      if (this.isTVShow && !this.$refs.episodeField?.isValid) {
-        this.focusEpisode()
-        return false
-      }
-      if (!this.form.name) {
-        this.focusName()
-        return false
-      }
-      return true
+    ...mapActions([
+    ]),
+    confirmAndStayClicked () {
+      this.$emit('confirmAndStay', this.form)
     },
-
-    runConfirmation() {
-      if (this.isEditing()) {
-        this.confirmClicked()
-      } else {
-        this.confirmAndStayClicked()
-      }
+    confirmClicked () {
+      this.$emit('confirm', this.form)
     },
-
-    focusEpisode() {
-      this.$refs.episodeField?.focus()
-    },
-
-    focusName() {
-      this.$refs.nameField?.focus()
-    },
-
-    confirmAndStayClicked() {
-      if (!this.validateForm()) return
-      this.$emit('confirm-and-stay', {
-        ...this.form,
-        is_shared: this.form.is_shared === 'true'
-      })
-    },
-
-    confirmClicked() {
-      if (!this.validateForm()) return
-      this.$emit('confirm', {
-        ...this.form,
-        is_shared: this.form.is_shared === 'true'
-      })
-    },
-
-    isEditing() {
-      return this.assetToEdit?.id
-    },
-
-    getEntityTypeIdDefaultValue() {
-      let entityTypeId = this.assetToEdit.asset_type_id
-      if (!entityTypeId) {
-        entityTypeId = this.productionAssetTypeOptions[0]?.value
-      }
-      const isInOptions = this.productionAssetTypeOptions.some(
-        option => option.value === entityTypeId
-      )
-      if (!isInOptions) {
-        entityTypeId = this.productionAssetTypeOptions[0]?.value
-      }
-      return entityTypeId
-    },
-
-    resetForm() {
-      if (!this.isEditing()) {
-        if (!this.form.entity_type_id && this.productionAssetTypeOptions[0]) {
-          this.form.entity_type_id = this.productionAssetTypeOptions[0].value
+    resetForm () {
+      this.assetSuccessText = ''
+      if (!this.assetToEdit || !this.assetToEdit.id) {
+        if (this.assetTypes.length > 0) {
+          this.form.entity_type_id = this.assetTypes[0].id
         }
         if (this.openProductions.length > 0) {
-          this.form.project_id = this.currentProduction?.id || ''
+          this.form.project_id = this.openProductions[0].id
         }
         this.form.name = ''
-        this.form.description = ''
-        this.form.source_id =
-          this.currentEpisode &&
-          !['all', 'main'].includes(this.currentEpisode.id)
-            ? this.currentEpisode.id
-            : 'null'
-        this.form.data = {}
-        this.form.is_shared = 'false'
       } else {
-        const entityTypeId = this.getEntityTypeIdDefaultValue()
         this.form = {
-          entity_type_id: entityTypeId,
+          entity_type_id: this.assetToEdit.entity_type_id,
           project_id: this.assetToEdit.project_id,
-          name: this.assetToEdit.name,
-          description: this.assetToEdit.description,
-          source_id:
-            this.assetToEdit.source_id || this.assetToEdit.episode_id || 'null',
-          data: {
-            ...this.assetToEdit.data,
-            resolution: this.assetToEdit.data?.resolution || ''
-          },
-          is_shared: String(this.assetToEdit.is_shared === true)
+          name: this.assetToEdit.name
         }
       }
     }
   },
 
+  mounted () {
+    this.resetForm()
+  },
+
   watch: {
-    assetToEdit() {
+    assetToEdit () {
       this.resetForm()
     },
-
-    assetCreated() {
-      if (this.isEditing()) {
-        this.assetSuccessText = this.$t('assets.edit_success', {
-          name: this.assetCreated
-        })
-      } else {
-        this.assetSuccessText = this.$t('assets.new_success', {
-          name: this.assetCreated
-        })
-      }
-    },
-
-    active() {
-      this.assetSuccessText = ''
-      this.resetForm()
-      if (this.active) {
-        setTimeout(() => {
-          this.$refs.nameField?.focus()
-        }, 100)
-      }
-    },
-
-    currentProduction() {
-      this.form.entity_type_id = null
-      this.resetForm()
+    assetCreated () {
+      this.assetSuccessText = this.$t('assets.new_success', {
+        name: this.assetCreated
+      })
     }
   }
+
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .modal-content .box p.text {
   margin-bottom: 1em;
 }
-
 .is-danger {
   color: #ff3860;
   font-style: italic;
 }
-
+.title {
+  border-bottom: 2px solid #DDD;
+  padding-bottom: 0.5em;
+  margin-bottom: 1.2em;
+}
 .info-message {
   margin-top: 1em;
 }

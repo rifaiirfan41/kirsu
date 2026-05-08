@@ -1,108 +1,107 @@
 <template>
-  <div class="field">
-    <label class="label">{{ label }}</label>
-    <div class="control colors">
-      <div
-        class="color"
-        :class="{
-          selected: modelValue === color
-        }"
-        :key="`color-${index}`"
-        :style="{ 'border-color': color + hexaOpacity }"
-        @click="colorChanged(color)"
-        v-for="(color, index) in colors"
+<div class="field">
+  <label class="label">{{ label }}</label>
+  <p class="control">
+    <div
+      :class="{
+        color: true,
+        selected: selectedIndex == index
+      }"
+      :ref="'color-' + index"
+      v-for="(color, index) in colors"
+      @click="colorChanged(color, index)"
+    >
+      <span
+        :style="{ background: color }"
       >
-        <span :style="{ background: color + hexaOpacity }"> </span>
-      </div>
+      </span>
     </div>
-  </div>
+  </p>
+</div>
 </template>
 
-<script setup>
-defineProps({
-  colors: {
-    default: () => [
-      '#CCCCCC',
-      '#999999',
-      '#78909C',
-      '#009688',
-      '#33B378',
-      '#7CB342',
-      '#43A047',
-      '#8D6E63',
-      '#AFB42B',
-      '#9CCC65',
-      '#DCE775',
-      '#FFF176',
-      '#FFEB3B',
-      '#F9A825',
-      '#F57C00',
-      '#ff5252',
-      '#F06292',
-      '#AB47BC',
-      '#5C6BC0',
-      '#1976D2',
-      '#039BE5',
-      '#42A5F5',
-      '#64B5F6',
-      '#26C6DA'
-    ]
+<script>
+import { mapGetters, mapActions } from 'vuex'
+import { Compact } from 'vue-color'
+
+export default {
+  name: 'text-field',
+  props: {
+    label: {
+      default: '',
+      type: String
+    },
+    value: {
+      default: '',
+      type: String
+    },
+    placeholder: {
+      default: '',
+      type: String
+    },
+    type: {
+      default: 'text',
+      type: String
+    }
   },
-  column: {
-    default: 8,
-    type: Number
+  data () {
+    return {
+      colors: [
+        '#999999',
+        '#8D6E63',
+        '#43A047',
+        '#7CB342',
+        '#009688',
+        '#9CCC65',
+        '#AFB42B',
+        '#F9A825',
+        '#F57C00',
+        '#ff5252',
+        '#F06292',
+        '#AB47BC',
+        '#5C6BC0',
+        '#039BE5',
+        '#26C6DA',
+        '#64B5F6',
+        '#78909C'
+      ],
+      selectedIndex: -1
+    }
   },
-  hexaOpacity: {
-    default: 'FF',
-    type: String
+  components: {
+    'color-picker': Compact
   },
-  label: {
-    default: '',
-    type: String
+  computed: {
+    ...mapGetters([
+    ])
   },
-  modelValue: {
-    default: '#999999',
-    type: String
+  methods: {
+    ...mapActions([
+    ]),
+    colorChanged (color, index) {
+      this.selectedIndex = index
+      this.$emit('input', color)
+    }
   }
-})
-
-const emit = defineEmits(['update:modelValue'])
-
-const colorChanged = (color, index) => {
-  emit('update:modelValue', color)
 }
 </script>
-
-<style lang="scss" scoped>
-.colors {
-  display: grid;
-  grid-template-columns: repeat(v-bind(column), minmax(auto, 80px));
-  row-gap: 15px;
-}
-
+<style>
 .color {
   display: inline-block;
   cursor: pointer;
+  border: 3px solid transparent;
   padding: 3px;
+  width: 52px;
+  height: 52px;
+}
+
+.color span {
+  display: inline-block;
   width: 40px;
   height: 40px;
-  border-radius: 50%;
-  transition: 0.3s ease-out all;
+}
 
-  &:hover {
-    transform: scale(1.2);
-  }
-
-  &.selected {
-    border: 5px solid $light-green;
-    padding: 4px;
-  }
-
-  span {
-    display: inline-block;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-  }
+.selected {
+  border: 3px solid #67BE4B;
 }
 </style>

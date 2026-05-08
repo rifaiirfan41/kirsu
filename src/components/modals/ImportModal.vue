@@ -1,198 +1,118 @@
 <template>
-  <div
-    :class="{
-      modal: true,
-      'is-active': active
-    }"
-  >
-    <div class="modal-background" @click="$emit('cancel')"></div>
+<div :class="{
+  'modal': true,
+  'is-active': active
+}">
+  <div class="modal-background"></div>
+  <div class="modal-content">
 
-    <div class="modal-content">
-      <div class="box">
-        <h1 class="title">
-          {{ $t('main.csv.import_title') }}
-        </h1>
+    <div class="box content">
+      <h1 class="title">
+        {{ $t("main.csv.import_title") }}
+      </h1>
 
-        <div v-if="columns.length > 0" class="mb1">
-          {{ $t('main.csv.required_fields') }}
-          <ul>
-            <li v-for="column in columns" :key="column">
-              {{ column }}
-            </li>
-          </ul>
-        </div>
-        <div v-if="optionalColumns.length > 0" class="mb1">
-          {{ $t('main.csv.optional_fields') }}
-          <ul>
-            <li v-for="optionalColumn in optionalColumns" :key="optionalColumn">
-              {{ optionalColumn }}
-            </li>
-          </ul>
-        </div>
-        <div v-if="genericColumns.length > 0" class="mb1">
-          {{ $t('main.csv.generic_fields') }}
-          <ul>
-            <li v-for="genericColumn in genericColumns" :key="genericColumn">
-              {{ genericColumn }}
-            </li>
-          </ul>
-        </div>
+      <p class="description" v-on:submit.prevent>
+        {{ $t("main.csv.required_fields") }}
+        <ul>
+          <li v-for="column in columns">
+            {{ column }}
+          </li>
+        </ul>
+      </p>
 
-        <div class="tabs">
-          <ul>
-            <li
-              :class="{ 'is-active': activeTab === tab.id }"
-              :key="`tab-${tab.id}`"
-              v-for="tab in tabs"
-            >
-              <a @click="activeTab = tab.id">{{ tab.name }}</a>
-            </li>
-          </ul>
-        </div>
-        <div v-show="activeTab === 'file'">
-          <p>{{ $t('main.csv.select_file') }}</p>
-          <file-upload
-            @fileselected="onFileSelected"
-            :label="$t('main.csv.upload_file')"
-            ref="inputFile"
-          />
-        </div>
-        <div v-show="activeTab === 'text'">
-          <p>{{ $t('main.csv.paste_code') }}</p>
-          <textarea
-            class="paste-area"
-            :placeholder="pasteAreaPlaceholder"
-            v-model.trim="pastedCode"
-          ></textarea>
-        </div>
+      <p>
+        {{ $t("main.csv.select_file") }}
+      </p>
 
-        <modal-footer
-          :confirm-label="$t('main.csv.preview')"
-          :error-text="$t('main.csv.error_upload')"
-          :is-loading="isLoading"
-          :is-disabled="!isValid"
-          :is-error="isError"
-          @confirm="onConfirmClicked"
-          @cancel="$emit('cancel')"
-        />
-      </div>
+      <file-upload @fileselected="onFileSelected"></file-upload>
+
+      <p class="error" v-if="isError">
+        {{ $t("main.csv.error_upload") }}
+      </p>
+
+      <p class="has-text-right">
+        <a
+          :class="{
+            button: true,
+            'is-primary': true,
+            'is-loading': isLoading,
+            'is-disabled': formData == undefined
+          }"
+          @click="onConfirmClicked">
+          {{ $t("main.confirmation") }}
+        </a>
+        <router-link
+          :to="cancelRoute"
+          class="button is-link">
+          {{ $t("main.cancel") }}
+        </router-link>
+      </p>
+
     </div>
   </div>
+</div>
 </template>
 
 <script>
-import FileUpload from '@/components/widgets/FileUpload.vue'
-import { modalMixin } from '@/components/modals/base_modal'
-import ModalFooter from '@/components/modals/ModalFooter.vue'
+import { mapGetters, mapActions } from 'vuex'
+import FileUpload from '../widgets/FileUpload.vue'
 
 export default {
-  name: 'import-modal',
-
-  mixins: [modalMixin],
-
-  components: {
-    FileUpload,
-    ModalFooter
-  },
-
-  emits: ['cancel', 'confirm'],
-
-  data() {
-    return {
-      formData: null,
-      pastedCode: '',
-      activeTab: 'file',
-      tabs: [
-        {
-          id: 'file',
-          name: this.$t('main.csv.tab_select_file')
-        },
-        {
-          id: 'text',
-          name: this.$t('main.csv.tab_paste_code')
-        }
-      ]
-    }
-  },
-
-  props: {
-    active: {
-      type: Boolean,
-      default: false
-    },
-    columns: {
-      type: Array,
-      default: () => []
-    },
-    optionalColumns: {
-      type: Array,
-      default: () => []
-    },
-    genericColumns: {
-      type: Array,
-      default: () => []
-    },
-    isLoading: {
-      type: Boolean,
-      default: false
-    },
-    isError: {
-      type: Boolean,
-      default: false
-    }
-  },
-
-  computed: {
-    isValid() {
-      return (
-        (this.activeTab === 'file' && this.formData) ||
-        (this.activeTab === 'text' && this.pastedCode)
-      )
-    },
-
-    pasteAreaPlaceholder() {
-      return this.columns.join(';')
-    }
-  },
-
-  methods: {
-    onFileSelected(formData) {
-      this.formData = formData
-      this.onConfirmClicked()
-    },
-
-    onConfirmClicked() {
-      const mode = this.activeTab
-      const data = mode === 'file' ? this.formData : this.pastedCode
-      this.$emit('confirm', data, mode)
-    },
-
-    reset() {
-      this.$refs.inputFile?.reset()
-      this.activeTab = 'file'
-      this.formData = null
-      this.pastedCode = ''
-    }
-  },
-
+  name: 'import-people-modal',
+  props: [
+    'active',
+    'cancelRoute',
+    'isLoading',
+    'isError',
+    'columns'
+  ],
   watch: {
-    active() {
-      this.reset()
+  },
+  data () {
+    return {
+      formData: null
+    }
+  },
+  components: {
+    FileUpload
+  },
+  computed: {
+    ...mapGetters([
+    ])
+  },
+  mounted () {
+    this.formData = null
+  },
+  methods: {
+    ...mapActions([
+    ]),
+    onFileSelected (formData) {
+      this.formData = formData
+      this.$emit('fileselected', formData)
+    },
+    onConfirmClicked () {
+      this.$emit('confirm')
     }
   }
 }
 </script>
 
-<style lang="scss" scoped>
-.tabs ul {
-  margin-left: 0;
+<style scoped>
+.modal-content .box p.text {
+  margin-bottom: 1em;
 }
 
-.paste-area {
-  margin: 0 0 1rem;
-  width: 100%;
-  min-height: 10rem;
-  padding: 0.5rem;
-  resize: vertical;
+.error {
+  margin-top: 1em;
+}
+
+.title {
+  border-bottom: 2px solid #DDD;
+  padding-bottom: 0.5em;
+  margin-bottom: 1.2em;
+}
+
+.description {
+  margin-bottom: 1em;
 }
 </style>

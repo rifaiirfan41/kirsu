@@ -1,5 +1,5 @@
 # Logs
-/logs
+logs
 *.log
 npm-debug.log*
 
@@ -27,9 +27,8 @@ coverage
 build/Release
 
 # Dependency directories
-node_modules/
-jspm_packages/
-yarn.lock
+node_modules
+jspm_packages
 
 # Optional npm cache directory
 .npm
@@ -37,20 +36,11 @@ yarn.lock
 # Optional REPL history
 .node_repl_history
 
-# Vue template artifacts to ignore
+# Vue template artifacts to ignore
 .DS_Store
-dist/
-selenium-debug.log
+node_modules/
+npm-debug.log
 test/unit/coverage
 test/e2e/reports
+selenium-debug.log
 test/test-bundle.js
-tests/test-bundle.js
-
-# IDE
-.idea/
-.vscode/
-.eslintcache
-
-# Custom
-TODO
-QA

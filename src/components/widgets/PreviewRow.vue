@@ -1,64 +1,45 @@
 <template>
-  <div
-    :class="{
-      'preview-row': true,
-      'has-text-center': true,
-      selected: selected,
-      green: preview.validation_status === 'validated'
-    }"
+<div class="preview-row has-text-center">
+  <button-link
+    :text="label"
+    icon="fa-eye"
+    :path="'/tasks/' + taskId + '/previews/' + preview.id"
   >
-    <button-link :text="label" :path="previewPath" />
-  </div>
+  </button-link>
+</div>
 </template>
 
-<script setup>
-import { computed } from 'vue'
+<script>
+import ButtonLink from './ButtonLink.vue'
 
-import ButtonLink from '@/components/widgets/ButtonLink.vue'
-
-const props = defineProps({
-  preview: {
-    type: Object,
-    default: () => {}
+export default {
+  name: 'preview-row',
+  components: {
+    ButtonLink
   },
-  selected: {
-    type: Boolean,
-    default: false
+  props: [
+    'preview',
+    'taskId'
+  ],
+  computed: {
+    label () {
+      let label = `Preview ${this.preview.revision}`
+      if (this.preview.feedback) {
+        label = `${label} (${this.$tc('tasks.feedback')})`
+      }
+      return label
+    }
   },
-  previewPath: {
-    type: Object,
-    default: () => {}
+  methods: {
   }
-})
-
-const label = computed(() => {
-  const label = `v${props.preview.revision}`
-  return label
-})
+}
 </script>
 
-<style lang="scss" scoped>
-.preview-row {
-  margin-right: 0.5em;
-}
-
+<style scoped>
 .preview-row a {
-  border: 3px solid $light-grey;
-}
-
-.preview-row:hover a {
-  border: 3px solid #e1d4f9;
-}
-
-.preview-row.green a {
-  border: 3px solid $light-green;
-}
-
-.preview-row.red a {
-  border: 3px solid $dark-red;
-}
-
-.preview-row.selected a {
-  border: 3px solid #8f91eb;
+  display: block;
+  width: 100%;
+  display: flex;
+  margin-bottom: 1em;
 }
 </style>
